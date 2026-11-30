@@ -13,6 +13,15 @@ import { google } from 'googleapis'
 import { loadAll } from './crm-data-core.mjs'
 import { resolveProjectEmails } from './crm-links.mjs'
 
+// A time limit on EVERY Google request (Gmail, Calendar, and the token refresh in makeClient).
+// Without one, a request Google never answers waits forever. On 2026-11-27 that froze the calendar
+// sync for most of a day: only one sync pass runs at a time (singleFlight in crm-calendar.mjs), so
+// every later pass queued behind the hung one, and nothing reached the Gigs calendar. With the
+// limit, a hung request fails after 30 seconds and the next 5-minute pass tries again. Attachments
+// are at most a few MB (the one-sheet is 1.9 MB), which uploads well inside 30 seconds.
+const GOOGLE_TIMEOUT_MS = 30_000
+google.options({ timeout: GOOGLE_TIMEOUT_MS })
+
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const CREDS_FILE = path.join(DIR, 'gmail-credentials.json')
 const TOKEN_FILE = path.join(DIR, 'gmail-token.json')
@@ -48,7 +57,13 @@ function loadCreds() {
 
 function makeClient() {
   const { clientId, clientSecret, redirect } = loadCreds()
-  return new google.auth.OAuth2(clientId, clientSecret, redirect)
+  return new google.auth.OAuth2({
+    clientId,
+    clientSecret,
+    redirectUri: redirect,
+    // The token refresh goes through the client's own transport, which google.options() does not reach.
+    transporterOptions: { timeout: GOOGLE_TIMEOUT_MS },
+  })
 }
 
 export function credentialsPresent() {
