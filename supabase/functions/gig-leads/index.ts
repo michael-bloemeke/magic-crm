@@ -217,12 +217,13 @@ function parseBash(subject: string, html: string): Lead | null {
 
 // The email's button is a click-tracking redirect. Follow ONE hop (never into a login) and keep a
 // clean listing URL: GigSalad -> https://www.gigsalad.com/g/<token>/a/<id>; The Bash -> its
-// auto-login URL carries ReturnURL=.../leads/<id>, which becomes https://www.thebash.com/leads/<id>.
+// auto-login URL carries ReturnURL=.../leads/<id>, which becomes https://mcp.thebash.com/leads/<id>
+// (mcp., not www.: www.thebash.com/leads/<id> is a 404. Michael, 2026-12-03).
 // If it cannot be resolved, GigSalad keeps its tracking link (no login in it) and The Bash falls
 // back to the leads list, so a login token is never stored.
 async function resolveLink(lead: Lead): Promise<string> {
   if (lead.source === "bark") return lead.link; // already clean, built from the Bark id
-  if (!lead.link) return lead.source === "thebash" ? "https://www.thebash.com/leads" : "";
+  if (!lead.link) return lead.source === "thebash" ? "https://mcp.thebash.com/leads" : "";
   try {
     const r = await fetch(lead.link, { redirect: "manual" });
     const loc = r.headers.get("location") || "";
@@ -232,9 +233,9 @@ async function resolveLink(lead: Lead): Promise<string> {
       return lead.link;
     }
     const m = decodeURIComponent(decodeURIComponent(loc)).match(/\/leads\/(\d+)/);
-    return m ? `https://www.thebash.com/leads/${m[1]}` : "https://www.thebash.com/leads";
+    return m ? `https://mcp.thebash.com/leads/${m[1]}` : "https://mcp.thebash.com/leads";
   } catch {
-    return lead.source === "thebash" ? "https://www.thebash.com/leads" : lead.link;
+    return lead.source === "thebash" ? "https://mcp.thebash.com/leads" : lead.link;
   }
 }
 
