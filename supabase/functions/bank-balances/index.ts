@@ -32,11 +32,14 @@
 // `website-analytics` function.
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { createClient } from "jsr:@supabase/supabase-js@2";
+// Only the Mac (cron secret) or the signed-in phone may read this. See _shared/auth.ts for why.
+import { callerAllowed } from "../_shared/auth.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, x-client-info, x-cron-secret",
 };
 
 const json = (body: unknown, status = 200) =>
@@ -80,6 +83,19 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
 
   const generatedAt = new Date().toISOString();
+
+  // ⚠️ CALLER CHECK FIRST (2026-12-07). Before this, anyone with the public key got the balances.
+  // The refusal carries the shape the Finance page already renders, so an old copy of the app shows
+  // a plain "not connected" card with this reason instead of breaking.
+  const sb = createClient(
+    Deno.env.get("SUPABASE_URL")!,
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+    { auth: { persistSession: false, autoRefreshToken: false } },
+  );
+  if (!(await callerAllowed(sb, req))) {
+    return json({ ok: false, connected: false, generatedAt, accounts: [], reason: "Not allowed. Sign in to Bloom CRM, or restart the Mac app so it picks up the newer code." }, 403);
+  }
+
   const token = Deno.env.get("YNAB_TOKEN");
 
   // No secret set yet. This is a normal state, not a failure, and the UI has a card for it.

@@ -17,11 +17,13 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+// Only the Mac (cron secret) or the signed-in phone may read this. See _shared/auth.ts for why.
+import { callerAllowed } from "../_shared/auth.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, apikey, x-client-info, x-cron-secret",
 };
 
 const PROPERTY_ID = Deno.env.get("GA4_PROPERTY_ID") || "544954858";
@@ -252,6 +254,23 @@ async function leadCounts(sb: any) {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+
+  // ⚠️ CALLER CHECK FIRST (2026-12-07). This used to be a public endpoint: anyone with the address
+  // got the visitor numbers, ad spend, search terms and lead counts, and a loop of requests could use
+  // up the Google quota. The refusal carries the shape the Website page already renders.
+  {
+    const authDb = createClient(
+      Deno.env.get("SUPABASE_URL")!,
+      Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
+      { auth: { persistSession: false, autoRefreshToken: false } },
+    );
+    if (!(await callerAllowed(authDb, req))) {
+      return new Response(
+        JSON.stringify({ ok: false, connected: false, generatedAt: new Date().toISOString(), error: "Not allowed. Sign in to Bloom CRM, or restart the Mac app so it picks up the newer code." }),
+        { status: 403, headers: { ...CORS, "Content-Type": "application/json" } },
+      );
+    }
+  }
 
   const out: Record<string, unknown> = { ok: true, generatedAt: new Date().toISOString(), property: PROPERTY_ID };
   const errors: string[] = [];

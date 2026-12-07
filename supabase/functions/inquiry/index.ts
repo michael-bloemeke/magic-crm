@@ -75,6 +75,46 @@ const json = (body: unknown, status = 200) =>
 const str = (v: unknown, max = 4000) =>
   String(v == null ? "" : v).slice(0, max).trim();
 
+// ⚠️ SECURITY (2026-12-07 audit). Every field except the message is forced onto ONE line: line breaks
+// and other control characters become a space. `str` only trims the ends, so before this a line break
+// typed (or scripted) into the email, name or form-location field went straight into the alert
+// email's Reply-To and Subject headers. That let a stranger add their own Bcc line and their own
+// text, and Michael's Gmail would send it to anyone, from his real address. Nothing is thrown away
+// here: the text is kept, only the line breaks are flattened.
+const oneLine = (v: unknown, max = 4000) =>
+  // deno-lint-ignore no-control-regex
+  str(v, max).replace(/[\u0000-\u001f\u007f\u0085\u2028\u2029]+/g, " ").replace(/ {2,}/g, " ").trim();
+
+// A plain single address and nothing else: no spaces, commas, angle brackets or quotes. Only an
+// address that passes this is ever put in a mail header. One that fails is still saved and shown to
+// Michael exactly as typed; it just is not used as the Reply-To.
+const EMAIL_RE = /^[^\s@<>,;:"()\[\]\\]+@[^\s@<>,;:"()\[\]\\]+\.[^\s@<>,;:"()\[\]\\]+$/;
+
+// The same person, however they dress the address up: lower case, and "name+anything@" counts as
+// "name@". Used only to keep the automatic thanks email to one per person per day.
+function emailKey(email: string): string {
+  const e = String(email || "").trim().toLowerCase();
+  const at = e.lastIndexOf("@");
+  if (at < 1) return e;
+  return e.slice(0, at).replace(/\+.*$/, "") + e.slice(at);
+}
+
+// A short fingerprint of the sender's network address, so a burst from one place can be noticed
+// without keeping the address itself. Keyed with the project's own secret, so it cannot be reversed
+// or compared against anything outside this database. "" when the address is unknown.
+async function senderKey(req: Request): Promise<string> {
+  const ip = (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "").trim();
+  if (!ip) return "";
+  try {
+    const secret = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "inquiry";
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("inquiry-sender:" + ip)));
+    return Array.from(mac.slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "";
+  }
+}
+
 // Mirror of crm-data-core.slugify — the project id must match the CRM's convention.
 function slugify(name: string): string {
   return (
@@ -304,12 +344,16 @@ async function sendAlertEmail(inq: Record<string, string>, showTypes: string, pr
       + sentFrom
       + `</div></body></html>`;
 
-    const subject = `New website inquiry${inq.formLocation ? ` (${inq.formLocation})` : ""}: ${inq.name || inq.email || "someone"}${inq.trap ? " (possible spam, please check)" : ""}`;
+    // Headers are built ONLY from one-line text (see oneLine above), and the Reply-To only from an
+    // address that is a plain single address. The last replace is a second lock on the same door.
+    const subject = `New website inquiry${inq.formLocation ? ` (${inq.formLocation})` : ""}: ${inq.name || inq.email || "someone"}${inq.trap ? " (possible spam, please check)" : ""}`
+      .replace(/[\r\n]+/g, " ");
+    const replyTo = EMAIL_RE.test(inq.email) ? inq.email : "";
 
     const headers = [
       `From: ${FROM}`,
       `To: ${NOTIFY_TO}`,
-      inq.email ? `Reply-To: ${inq.email}` : "",
+      replyTo ? `Reply-To: ${replyTo}` : "",
       `Subject: ${subject}`,
       "MIME-Version: 1.0",
       "Content-Type: text/html; charset=UTF-8",
@@ -362,6 +406,9 @@ const AUTO_CALL_DAYS = [0, 1, 2, 3, 4, 5, 6]; // every day, matching TidyCal (0 
 const AUTO_FROM = "Michael Bloemeke <michael@michaelbloemeke.com>";
 const AUTO_SUBJECT = "Thanks for reaching out!";
 const OWN_ADDRESSES = ["michael@michaelbloemeke.com", "mchlbloemeke@gmail.com"];
+// The burst guard's two limits (see sendAutoReply). Raise them if real leads ever trip it.
+const AUTO_MAX_PER_SENDER = 3;  // inquiries from one sender in an hour before the thanks email waits
+const AUTO_MAX_PER_HOUR = 30;   // inquiries from everyone in an hour before the thanks email waits
 
 function easternISO(daysAhead: number): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: EASTERN, year: "numeric", month: "2-digit", day: "2-digit" })
@@ -395,9 +442,13 @@ function eventDatePhrase(iso: string): string {
   return `${wd}, ${months[mo - 1]} ${d}${y !== thisYear ? `, ${y}` : ""}`;
 }
 
+// ⚠️ SECURITY (2026-12-07 audit). The greeting is the one place a stranger's text goes into an email
+// that Michael's Gmail sends to an address the stranger chose. So the first name is used only when it
+// looks like a name: letters, apostrophes and hyphens, 30 characters at most. A web address, a
+// sentence or anything else gets "Hi there!" instead. The inquiry itself is unaffected.
 function firstName(full: string): string {
   const f = String(full || "").trim().split(/\s+/)[0] || "";
-  if (!f || f.includes("@")) return "";
+  if (!/^\p{L}[\p{L}'’-]{0,29}$/u.test(f)) return "";
   return f.charAt(0).toUpperCase() + f.slice(1);
 }
 
@@ -433,8 +484,8 @@ async function sendAutoReply(sb: any, inq: Record<string, string>, inquiryId: st
   // and Michael is still told (see the top of this file); only this email to a possible stranger waits.
   if (inq.trap) return "held";
   const to = normEmail(inq.email);
-  // No whitespace allowed, so a crafted address can never smuggle in extra mail headers.
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return "no-email";
+  // A plain single address only, so a crafted address can never smuggle in extra mail headers.
+  if (!EMAIL_RE.test(to)) return "no-email";
   if (bookingPageAway()) return "away";
   try {
     if (!OWN_ADDRESSES.includes(to)) {
@@ -447,6 +498,43 @@ async function sendAutoReply(sb: any, inq: Record<string, string>, inquiryId: st
         .gte("data->>submittedAt", since);
       if (error) console.warn("[inquiry] auto-reply duplicate check failed:", error.message);
       else if ((count ?? 0) > 0) return "duplicate";
+
+      // The same check on the tidied address, so "name+1@", "name+2@" count as one person.
+      const key = emailKey(to);
+      const { count: keyCount, error: keyErr } = await sb
+        .from("inquiries")
+        .select("id", { count: "exact", head: true })
+        .neq("id", inquiryId)
+        .eq("data->>emailKey", key)
+        .gte("data->>submittedAt", since);
+      if (keyErr) console.warn("[inquiry] auto-reply duplicate (key) check failed:", keyErr.message);
+      else if ((keyCount ?? 0) > 0) return "duplicate";
+
+      // ⚠️ BURST GUARD (2026-12-07 audit). The form is public, so a script could fill it in again and
+      // again with other people's addresses and make Michael's Gmail email strangers. When the form is
+      // being hammered, THIS EMAIL waits. The inquiry is still saved and Michael is still told, every
+      // time (see the top of this file). Two tests, either one holds the email:
+      //   - the same sender has already sent AUTO_MAX_PER_SENDER inquiries in the last hour, or
+      //   - more than AUTO_MAX_PER_HOUR inquiries arrived from everyone in the last hour.
+      // A real person almost never trips either. If a check itself fails, the email goes out as before.
+      const hourAgo = new Date(Date.now() - 3600000).toISOString();
+      if (inq.senderKey) {
+        const { count: mine, error: mineErr } = await sb
+          .from("inquiries")
+          .select("id", { count: "exact", head: true })
+          .neq("id", inquiryId)
+          .eq("data->>senderKey", inq.senderKey)
+          .gte("data->>submittedAt", hourAgo);
+        if (mineErr) console.warn("[inquiry] auto-reply sender check failed:", mineErr.message);
+        else if ((mine ?? 0) >= AUTO_MAX_PER_SENDER) return "held-burst";
+      }
+      const { count: all, error: allErr } = await sb
+        .from("inquiries")
+        .select("id", { count: "exact", head: true })
+        .neq("id", inquiryId)
+        .gte("data->>submittedAt", hourAgo);
+      if (allErr) console.warn("[inquiry] auto-reply volume check failed:", allErr.message);
+      else if ((all ?? 0) >= AUTO_MAX_PER_HOUR) return "held-burst";
     }
 
     const clientId = Deno.env.get("GMAIL_CLIENT_ID");
@@ -587,25 +675,29 @@ Deno.serve(async (req) => {
     const b = await req.json().catch(() => ({}));
     // The hidden trap field. It NEVER causes a discard (see the top of this file): it only labels the
     // inquiry and holds the auto-reply. The live pages no longer send it at all.
-    const trap = str(b?._hp, 200);
+    const trap = oneLine(b?._hp, 200);
 
+    // Every field is one line except the message (see oneLine near the top of this file).
     const inq = {
-      name: str(b?.name, 200),
-      email: str(b?.email, 200),
-      phone: str(b?.phone, 60),
-      eventDate: str(b?.eventDate, 60),
-      eventTime: str(b?.eventTime, 120),
-      guests: str(b?.guests, 120),
-      ages: str(b?.ages, 120),
-      source: str(b?.source, 120),
-      venue: str(b?.venue, 400),
+      name: oneLine(b?.name, 200),
+      email: oneLine(b?.email, 200),
+      phone: oneLine(b?.phone, 60),
+      eventDate: oneLine(b?.eventDate, 60),
+      eventTime: oneLine(b?.eventTime, 120),
+      guests: oneLine(b?.guests, 120),
+      ages: oneLine(b?.ages, 120),
+      source: oneLine(b?.source, 120),
+      venue: oneLine(b?.venue, 400),
       message: str(b?.message, 5000),
-      formLocation: str(b?.formLocation, 40),
+      formLocation: oneLine(b?.formLocation, 40),
       trap,
+      // Not shown anywhere. Both exist only for the thanks email's once-a-day and burst checks.
+      emailKey: emailKey(oneLine(b?.email, 200)),
+      senderKey: await senderKey(req),
     };
     const showTypes = Array.isArray(b?.showTypes)
-      ? b.showTypes.map((x: unknown) => str(x, 80)).filter(Boolean).join(", ")
-      : str(b?.showTypes, 300);
+      ? b.showTypes.slice(0, 12).map((x: unknown) => oneLine(x, 80)).filter(Boolean).join(", ")
+      : oneLine(b?.showTypes, 300);
 
     if (!inq.email && !inq.name) {
       return json({ error: "Please include at least a name or email." }, 400);
@@ -715,8 +807,10 @@ Deno.serve(async (req) => {
       sendAutoReply(supabase, inq, inquiryId),
       pushAndNotify(supabase, inq.name || inq.email, projectId, inquiryId),
     ]);
-    if (projectId && autoReply === "sent") {
-      const line = `${logDate()}: "Thanks for reaching out!" email sent automatically.`;
+    if (projectId && (autoReply === "sent" || autoReply === "held-burst")) {
+      const line = autoReply === "sent"
+        ? `${logDate()}: "Thanks for reaching out!" email sent automatically.`
+        : `${logDate()}: The automatic "Thanks for reaching out!" email was NOT sent, because the form was getting an unusual number of submissions. Check this one is real, then reply by hand.`;
       const { error } = await supabase.from("projects").update({ activity_log: [activity, line] }).eq("id", projectId);
       if (error) console.warn("[inquiry] activity log update failed:", error.message);
     }
@@ -733,8 +827,12 @@ Deno.serve(async (req) => {
       return json({ error: "The inquiry could not be saved." }, 500);
     }
 
-    return json({ ok: true, projectId, emailed, autoReply, pushed });
+    // The website only needs to know it worked. The project id, and whether a thanks email went out,
+    // stay in the logs above: handing them back told any caller whether a client of that name already
+    // exists, and whether an address had inquired in the last day.
+    return json({ ok: true });
   } catch (e) {
-    return json({ error: e instanceof Error ? e.message : String(e) }, 500);
+    console.error("[inquiry] unexpected error:", e instanceof Error ? e.message : String(e));
+    return json({ error: "The inquiry could not be saved." }, 500);
   }
 });

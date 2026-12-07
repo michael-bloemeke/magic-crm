@@ -9,10 +9,23 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sb } from './crm-store.mjs'
 
 const DIR = path.dirname(fileURLToPath(import.meta.url))
 const creds = JSON.parse(fs.readFileSync(path.join(DIR, 'supabase-credentials.json'), 'utf8'))
 const FN_URL = `${creds.url}/functions/v1/website-analytics`
+
+// The function answers only the Mac or the signed-in phone (security audit, 2026-12-07; see
+// supabase/functions/_shared/auth.ts). The Mac proves itself with the cron secret, read fresh from
+// push_config each time so a changed secret is picked up at once. The public key alone is refused.
+async function cronHeader() {
+  try {
+    const { data } = await sb().from('push_config').select('cron_secret').eq('id', 1).single()
+    return data?.cron_secret ? { 'x-cron-secret': data.cron_secret } : {}
+  } catch {
+    return {}
+  }
+}
 
 // GA4 realtime is "last 30 min" and the day-level reports move slowly, so a short cache is plenty
 // and keeps quota usage to ~1 upstream call/min even while the page polls.
@@ -28,6 +41,7 @@ export async function loadAnalytics() {
         'Content-Type': 'application/json',
         apikey: creds.publishableKey,
         Authorization: `Bearer ${creds.publishableKey}`,
+        ...(await cronHeader()),
       },
       body: '{}',
       signal: AbortSignal.timeout(30_000),

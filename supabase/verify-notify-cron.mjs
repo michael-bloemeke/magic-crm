@@ -71,7 +71,10 @@ async function main() {
   let summary = null
   try {
     // 3. Invoke the deployed function exactly as the cron job does (shared-secret header).
-    const cronSecret = process.env.CRON_SECRET || 'ZFZBYcg4Lk-vH-2HV1-NoDKsXB-iHC4SOhloN09P8-g'
+    // The secret is read from the database when this runs. It is never written in this file (the old
+    // value sat here, in the repo, until the 2026-12-07 security audit).
+    const { data: cfg } = await sb.from('push_config').select('cron_secret').eq('id', 1).single()
+    const cronSecret = process.env.CRON_SECRET || (cfg && cfg.cron_secret) || ''
     const res = await fetch(FN_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-cron-secret': cronSecret },

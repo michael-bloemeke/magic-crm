@@ -182,9 +182,11 @@ export function makeRaw(o: {
   return bytesB64(enc(msg)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
 }
 
+// A line break also separates addresses, and any other control character becomes a space, so an
+// address can never carry a line break into an email header (security audit, 2026-12-07).
 export function normalizeAddresses(v: unknown): string[] {
-  const arr = Array.isArray(v) ? v : String(v || '').split(/[,;]/)
-  return arr.map((s) => String(s).trim()).filter((s) => /.+@.+\..+/.test(s))
+  const arr = Array.isArray(v) ? v : String(v || '').split(/[,;\r\n]+/)
+  return arr.map((s) => String(s).replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).filter((s) => /.+@.+\..+/.test(s))
 }
 
 // ---- Gmail REST, with an access token ------------------------------------------------------------

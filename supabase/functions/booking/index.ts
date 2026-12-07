@@ -111,6 +111,25 @@ const FIELDS: { id: string; label: string; type: string; contractKey?: string }[
   { id: "notes", label: "Any other details Michael should know about the event?", type: "textarea" },
 ];
 
+// ⚠️ SECURITY (2026-12-07 audit). Only answers to the questions above are kept. Before this, any id a
+// caller made up was stored, and one of them mattered: an "invoice_email" answer (a question the form
+// has never asked) was read by booking-complete and told QuickBooks where to email the invoice, so
+// anyone holding a booking link could have an invoice with a pay link sent to a stranger.
+const FIELD_IDS = new Set(FIELDS.map((f) => f.id));
+
+// The date printed beside the signature. The page sends the date box's value (YYYY-MM-DD, filled in
+// with today). It is kept only when it is a real date within a day of now, which allows for the
+// client's own timezone; anything else gets today's date in Michael's timezone. Free text here used
+// to be printed on the agreement as typed.
+function signedDate(raw: unknown, now: Date): string {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+  const v = String(raw ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return today;
+  const t = Date.parse(v + "T12:00:00Z");
+  if (!Number.isFinite(t) || Math.abs(t - now.getTime()) > 36 * 3600 * 1000) return today;
+  return v;
+}
+
 function displayValue(type: string, raw: unknown): string {
   const v = String(raw ?? "").trim();
   if (!v) return "";
@@ -250,7 +269,7 @@ async function writeAnswersToProject(sb: any, projectId: string, answers: { id: 
   let notes = before;
   const oldBlock = previous ? noteBlock(previous) : "";
   const newBlock = noteBlock(answers);
-  if (oldBlock && notes.includes(oldBlock)) notes = notes.replace(oldBlock, newBlock);
+  if (oldBlock && notes.includes(oldBlock)) notes = notes.replace(oldBlock, () => newBlock);
   else if (newBlock && !notes.includes(newBlock)) notes = notes.trim() ? `${notes.trimEnd()}\n\n${newBlock}` : newBlock;
   notes = notes.replace(/\n{3,}/g, "\n\n").trim();
   if (notes !== before.trim()) {
@@ -493,8 +512,11 @@ Deno.serve(async (req) => {
     return json({ error: "Bad request." }, 400);
   }
 
-  // Honeypot: bots fill hidden fields. Pretend success so they don't retry.
-  if (body?._hp) return json({ ok: true });
+  // ⚠️ NO TRAP FIELD (removed 2026-12-07, security audit). This used to answer "ok" and save NOTHING
+  // when a hidden box on the page came back filled in, and the page then showed "You're booked in".
+  // A browser's autofill or a password manager can fill a hidden box for a real client, which is
+  // exactly how a real lead was lost on the contact form on 2026-11-17. The link's own token already
+  // proves who is calling, so the trap protected nothing. Do not add one back.
 
   const token = String(body?.token || "").trim();
   if (!validToken(token)) return json({ error: "Invalid link." }, 400);
@@ -535,7 +557,7 @@ Deno.serve(async (req) => {
       .update({
         signed_name: name,
         // What they saw on screen as the date. Their own typed date wins if they changed it.
-        signed_date: String(body?.date || "").trim().slice(0, 60) || now.toISOString().slice(0, 10),
+        signed_date: signedDate(body?.date, now),
         signed_at: now.toISOString(),
         // For the audit trail on the PDF. Best-effort: behind Cloudflare these headers are normal.
         signer_ip: (req.headers.get("cf-connecting-ip") || req.headers.get("x-forwarded-for") || "")
@@ -559,7 +581,7 @@ Deno.serve(async (req) => {
         id: String(o?.id ?? "").slice(0, 100),
         value: String(o?.value ?? "").slice(0, 5000),
       };
-    }).filter((a) => a.id)
+    }).filter((a) => a.id && FIELD_IDS.has(a.id))
     : [];
   if (!answers.length) return json({ error: "Nothing was filled in." }, 400);
 

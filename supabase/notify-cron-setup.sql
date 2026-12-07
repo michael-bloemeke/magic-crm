@@ -1,3 +1,7 @@
+-- SECRET VALUES REMOVED (security audit, 2026-12-07). This file used to carry the push private key and
+-- the cron secret in plain text, and it is in the GitHub repo. They are placeholders now. The live values
+-- live only in the push_config table. Do not paste real values back into this file.
+
 -- notify-cron-setup.sql
 -- SQL to make Magic CRM notifications always-on in the cloud (fires with the Mac off).
 -- Pairs with the edge function supabase/functions/notify-cron/index.ts.
@@ -41,10 +45,10 @@ insert into public.push_config
 values (
   1,
   'BJ-kKbuNb4748FiB5n4x2Y9f2B89QuyRMvxFt66iovJOG2xO1ADGCNA3srgky4UbZiISFrpquq5ae6AjWB86eoI',
-  'vTs75YS-_XLKB8XA9xVHnAEdVdg5kJw5IK3eAxlB-ZU',
+  '<VAPID_PRIVATE_KEY>',
   'mailto:mchlbloemeke@gmail.com',
   'https://michaelbloemeke.com/crm/',
-  'ZFZBYcg4Lk-vH-2HV1-NoDKsXB-iHC4SOhloN09P8-g'
+  '<CRON_SECRET>'
 )
 on conflict (id) do update set
   vapid_public     = excluded.vapid_public,
@@ -87,7 +91,7 @@ select cron.schedule(
     url     := 'https://yfmacqvcmkogvkcxfjkr.supabase.co/functions/v1/notify-cron',
     headers := jsonb_build_object(
       'Content-Type',  'application/json',
-      'x-cron-secret', 'ZFZBYcg4Lk-vH-2HV1-NoDKsXB-iHC4SOhloN09P8-g',
+      'x-cron-secret', '<CRON_SECRET>',
       'Authorization', 'Bearer <SERVICE_ROLE_KEY>'
     ),
     body    := '{}'::jsonb
