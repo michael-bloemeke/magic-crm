@@ -9,13 +9,17 @@ export async function loadProjects(): Promise<Project[]> {
 }
 
 // Persist a stage change to the CRM-owned overlay (crm-pipeline.json).
-export async function saveStage(id: string, stageId: string): Promise<void> {
+// Returns the project's tasks when the move made the database add some (a move into "payment made"
+// adds the rider, day of, and thank you email tasks), otherwise null.
+export async function saveStage(id: string, stageId: string): Promise<Task[] | null> {
   const res = await fetch('/api/stage', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, stageId }),
   })
   if (!res.ok) throw new Error(`Failed to save stage (${res.status})`)
+  const data = await res.json().catch(() => null)
+  return Array.isArray(data?.tasks) ? (data.tasks as Task[]) : null
 }
 
 // --- Editable pipeline structure (categories + stages) -----------------------

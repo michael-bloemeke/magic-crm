@@ -30,6 +30,7 @@ import {
   reassignStage as sbReassignStage,
   setPipelineMeta as sbSetPipelineMeta,
   upsertTask as sbUpsertTask,
+  getTasksForProject as sbGetTasksForProject,
   deleteTask as sbDeleteTask,
   deleteTasksForProject as sbDeleteTasksForProject,
   // synchronous cache mutators
@@ -947,6 +948,23 @@ export function loadTasks() {
     durationMin: normalizeDuration(t.durationMin),
     busy: t.busy === true,
   }))
+}
+
+// THE THREE BOOKED TASKS (Michael, 2026-12-08). When a project is moved into "payment made"
+// (stage id deposit-paid) the DATABASE adds three tasks to it by itself: "rider email" one week
+// before the gig, "day of email" at 7:00 AM on the gig day (5 minutes, Free), and "thank you email"
+// the day after. The rule is the trigger projects_add_booked_tasks / function add_booked_tasks()
+// in Supabase, not code here, so it fires the same from the Mac, the phone, and any automatic step.
+// This function only fetches what the database just wrote, so the Mac shows the new tasks at once
+// rather than on the next 15-second refresh. Returns that project's tasks. Rows this Mac already
+// holds are left alone, so an edit made here a moment ago is never overwritten by an older copy.
+export async function pullProjectTasks(projectId) {
+  const pid = String(projectId || '')
+  if (CRM_STORE !== 'supabase' || !pid) return []
+  const known = new Set(getCachedTasks().map((r) => r.id))
+  const rows = await sbGetTasksForProject(pid)
+  for (const row of rows) if (!known.has(row.id)) cacheUpsertTask(row)
+  return loadTasks().filter((t) => t.projectId === pid)
 }
 
 export async function addTask({ projectId, title, dueDate, dueTime, durationMin, busy }) {

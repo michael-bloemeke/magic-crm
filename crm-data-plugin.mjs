@@ -18,6 +18,7 @@ import {
   loadLayout,
   saveLayout,
   loadTasks,
+  pullProjectTasks,
   addTask,
   updateTask,
   deleteTask,
@@ -325,10 +326,26 @@ export function crmDataPlugin() {
         req.on('end', async () => {
           try {
             const { id, stageId } = JSON.parse(body || '{}')
+            // The project's tasks as they stand BEFORE the move, to tell afterwards which are new.
+            const before = new Set(loadTasks().filter((t) => t.projectId === id).map((t) => t.id))
             const result = await setStage(id, stageId)
             void syncProject(id) // a stage change can flip Inquiry <-> booked; keep the calendar in step
+            // Moving into "payment made" makes the database add three tasks (see pullProjectTasks).
+            // Fetch them now so the screen shows them at once. Best-effort: if this read fails the
+            // stage move still stands, and the tasks arrive on the next 15-second refresh.
+            let tasks
+            try {
+              const now = await pullProjectTasks(id)
+              const added = now.filter((t) => !before.has(t.id))
+              if (added.length) {
+                tasks = now
+                for (const t of added) if (t.dueTime) void syncTask(t.id) // timed ones go on the calendar
+              }
+            } catch (e) {
+              console.error('[crm-data] could not fetch the new tasks after a stage move:', e?.message || e)
+            }
             res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify(result))
+            res.end(JSON.stringify(tasks ? { ...result, tasks } : result))
           } catch (e) {
             res.statusCode = 400
             res.end(JSON.stringify({ error: String(e?.message || e) }))

@@ -710,6 +710,13 @@ export async function getAllTasks() {
   must(error, 'getAllTasks')
   return data || []
 }
+// One project's tasks, straight from the database. Used right after a stage move, because the
+// database itself adds tasks when a project enters "payment made" (see pullProjectTasks).
+export async function getTasksForProject(projectId) {
+  const { data, error } = await sb().from('tasks').select('*').eq('project_id', projectId)
+  must(error, 'getTasksForProject')
+  return data || []
+}
 export async function upsertTask(row) {
   const { error } = await sb().from('tasks').upsert(row, { onConflict: 'id' })
   must(error, 'upsertTask')

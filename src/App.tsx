@@ -533,7 +533,12 @@ function App() {
     setProjects((prev) => (prev ? prev.map((p) => (p.id === id ? { ...p, stageId } : p)) : prev))
     setSelected((prev) => (prev && prev.id === id ? { ...prev, stageId } : prev))
     setFullProject((prev) => (prev && prev.id === id ? { ...prev, stageId } : prev))
-    saveStage(id, stageId).catch(reloadProjects)
+    saveStage(id, stageId)
+      .then((added) => {
+        // A move into "payment made" makes the database add three tasks; show them at once.
+        if (added) setTasks((prev) => (prev ? [...prev.filter((t) => t.projectId !== id), ...added] : prev))
+      })
+      .catch(reloadProjects)
   }
   const changeStage = (id: string, stageId: string) => {
     const cur = allProjects.find((p) => p.id === id)
