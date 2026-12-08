@@ -304,15 +304,13 @@ const DEFAULT_MONTHLY_GOAL = 10000
 // The desktop's starter archive-reason list (src/pipeline.ts ARCHIVE_REASONS). Used to populate the
 // Archive sheet on the phone when the config has no custom list saved.
 export const DEFAULT_ARCHIVE_REASONS = [
-  'Booked elsewhere',
-  'Went with someone else',
-  'Decided against having a magician',
-  'Outside budget',
+  'The date is unavailable',
+  'Budget too low',
   'No response / Ghosted',
-  'Date no longer available',
-  'Event cancelled',
   'Not the right fit',
-  'Duplicate inquiry',
+  'They went with someone else',
+  'They decided against having a magician',
+  'Event got canceled',
   'Other',
 ]
 export async function loadConfig() {

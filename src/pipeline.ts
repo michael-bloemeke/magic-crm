@@ -65,18 +65,19 @@ export type Project = {
   deletedAt: string // ISO timestamp when soft-deleted (in the 30-day trash), or '' if not deleted
 }
 
-// Reasons offered when archiving a project. Michael maintains this list;
-// add/rename entries here and the dropdown + Archive filters pick them up.
+// Reasons offered when archiving a project, in the order Michael set on 2026-12-08. This is the
+// STARTER list: the live one is saved in the database (crm_config.data.archiveReasons) and wins when
+// present. The same list is in crm-finance.mjs (DEFAULT_REASONS) and mobile/supabase-data.js
+// (DEFAULT_ARCHIVE_REASONS); keep all three the same. A rename here does NOT rename the reason on
+// projects already archived: that is a separate update of projects.archive_reason.
 export const ARCHIVE_REASONS = [
-  'Booked elsewhere',
-  'Went with someone else',
-  'Decided against having a magician',
-  'Outside budget',
+  'The date is unavailable',
+  'Budget too low',
   'No response / Ghosted',
-  'Date no longer available',
-  'Event cancelled',
   'Not the right fit',
-  'Duplicate inquiry',
+  'They went with someone else',
+  'They decided against having a magician',
+  'Event got canceled',
   'Other',
 ]
 

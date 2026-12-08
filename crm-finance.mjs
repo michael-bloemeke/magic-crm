@@ -47,16 +47,16 @@ const CONFIG_FILE = path.join(RECORDS_DIR, 'crm-config.json')
 // Defaults; the live values live in crm-config.json and are editable in the app.
 const DEFAULT_GOALS = [80000, 100000, 150000]
 const DEFAULT_MONTHLY_GOAL = 10000
+// Archive reasons, in Michael's order (2026-12-08). Same list as src/pipeline.ts ARCHIVE_REASONS and
+// mobile/supabase-data.js DEFAULT_ARCHIVE_REASONS; keep all three the same.
 const DEFAULT_REASONS = [
-  'Booked elsewhere',
-  'Went with someone else',
-  'Decided against having a magician',
-  'Outside budget',
+  'The date is unavailable',
+  'Budget too low',
   'No response / Ghosted',
-  'Date no longer available',
-  'Event cancelled',
   'Not the right fit',
-  'Duplicate inquiry',
+  'They went with someone else',
+  'They decided against having a magician',
+  'Event got canceled',
   'Other',
 ]
 
