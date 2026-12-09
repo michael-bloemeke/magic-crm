@@ -197,8 +197,8 @@ const GROUPS: NavGroup[] = [
           </>,
         ),
       },
-      // The Playbook is REFERENCE, which is why it sits here rather than in Workspace. It is a page
-      // to read before a call, not a surface to work in. See PlaybookPage.tsx.
+      // The Playbook is REFERENCE, which is why it sits here rather than in Workspace: the business
+      // manual, read, never worked in. Its text is `Business/Playbook pages/`. See PlaybookPage.tsx.
       {
         id: 'playbook',
         label: 'Playbook',

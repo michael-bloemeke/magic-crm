@@ -1,418 +1,617 @@
-// THE PLAYBOOK: what happens, in what order, from the moment a form comes in.
-//
-// Michael asked for this on 2026-10-13, the night the thank-you-page calendar was being built:
-// "I want to know the exact timeline of exactly what I'm sending and when... from the time somebody
-// books a call or fills out the form and books a call to when I send reminder emails, to when we
-// actually get on the call, to when I get on the follow-up call."
-//
-// ⚠️ SOURCE AND AUTHORITY. Everything here comes from Jonah Babins's visit to the house,
-// 2026-09-03 to 09-05 (`Plaud recordings/Mastermind/09-03 Jonah's Visit to my House-transcript.txt`
-// and its siblings), with mechanics filled in from the upgraded 14 Magic Emails recording and two
-// Win the Week calls. Michael's own ruling: where the visit disagrees with any older Mastermind
-// material, THE VISIT WINS. It is the highest authority in this file.
-//
-// This is a FIRST PASS on purpose. Michael is recording dedicated Mastermind videos on BAM FAM to
-// hand over, and this page is meant to grow when they land. It deliberately covers the general
-// process and the email timeline only, not every corner of the business.
-//
-// ⚠️ IT IS A READING SURFACE, NOT A WORKFLOW. No buttons, no state, no writes. Jonah's single most
-// important sentence from that visit was "it's a leads problem, not a CRM problem", and the point of
-// this page is to hold the process still so it can be followed, not to become another system to
-// maintain. Resist adding controls to it.
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { blockText, parseMarkdown, slug, type Block, type Inline } from '../playbook/parse'
 
-// ---------------------------------------------------------------------------
-// THE MODEL: one column per moment in time.
+// THE PLAYBOOK (rebuilt from scratch 2026-12-08).
 //
-// Michael, 2026-10-13: "I want a horizontal timeline. Actions can go above the line. And then the
-// emails that are going out, whether automatic or ones that I manually send, should go below the
-// lines... I want just the exact emails that I am going to send that I expect to send every single
-// time... And also don't group multiple emails together."
+// Michael: "describe my business and how it runs, the protocol for certain things... something that
+// I could give to a potential new employee or an assistant... and also something that I can
+// reference... what was the thing that Jonah said that I should do in this situation?" And on the
+// shape: "pages inside of pages", the way Notion works, with his big business to-do list at the very
+// top, and NOT dialogs ("I think sometimes I default to asking you to make dialogues when that's not
+// the best").
 //
-// So two rules govern this data and they are the whole point of the page:
+// So this is a reader, nothing more:
+//   1. The front page: the Big projects list in full (page 00), then the contents, one row per
+//      chapter with its pages listed underneath.
+//   2. Any page: a trail back up, the title, its one-line summary, "On this page" jump links, the
+//      text, the pages inside it, and the next and previous pages.
+//   3. A contents tree on the left (wide windows) with a search box that looks through every page.
 //
-//   1. ONE EMAIL PER BLOCK. No "reminders" block covering three sends. If three emails go out, that
-//      is three columns. He is configuring a scheduler off this page and needs the count to be real.
-//   2. NO OPTIONS. Every email listed here goes out every single time. Anything conditional,
-//      judgement-based or "you could also" belongs in the notes below the timeline, not on it.
-// ---------------------------------------------------------------------------
+// ⚠️ THE TEXT LIVES IN `Business/Playbook pages/*.md`, NOT IN THIS FILE. The server reads that folder
+// on every request (crm-playbook.mjs, GET /api/playbook), and src/playbook/parse.ts turns each file
+// into blocks. Editing a page means editing its markdown file; nothing here changes.
+//
+// ⚠️ It is reference, not a workflow (the 2026-10-13 rule for this page stands): no buttons that
+// change anything, no state saved anywhere except which page was open last.
+//
+// ⚠️ Layout rules this page has to keep (crm-page-layout-traps): it owns its own scroller (the root
+// below), and everything sits on a `bg-surface` card so it stays dark-on-light after the navy band
+// scrolls away. No faded text and no all-caps labels anywhere (Michael's hard rules): secondary text
+// is marked by size, italic, or weight.
+//
+// ⚠️ Every piece of rendering below is a plain FUNCTION that returns elements, called as
+// `{renderBlocks(...)}`, never a component declared inside PlaybookPage (react-inner-component-trap).
 
-type Moment = {
-  when: string
-  // Above the line: something a person does. Omit when the moment is only an email.
-  action?: { title: string; by: 'You' | 'Them'; detail?: string }
-  // Below the line: exactly one email. Omit when the moment is only an action.
-  //
-  // `by` is who actually sends it, which tells Michael what work he has. `seenAs` is who the CLIENT
-  // thinks it came from, which is a different question and the one he asked for on 2026-10-14:
-  // "if the client is supposed to see that email as having come from the calendar, then I want you
-  // to make that block highlighted a light blue... regardless of whether it actually is or if it's
-  // some Claude coded AI email that I have running on a schedule."
-  //
-  // The two genuinely differ. The thanks-for-reaching-out email fires automatically off the form,
-  // but it goes from his own address and reads as though he typed it, so it is NOT blue.
-  //
-  // ⚠️ WHAT DECIDES `seenAs: 'Calendar'`: TidyCal sends from ITS OWN email address with Michael's
-  // name as the display name (reply-to is his). So the client sees his name but a scheduler
-  // address, and the content is plainly a system email. Those read as calendar mail. Checked
-  // against TidyCal's docs 2026-10-14.
-  email?: { title: string; by: 'You' | 'Automatic'; seenAs?: 'Calendar'; detail?: string }
+type RawPage = { id: string; num: string; parentNum: string; title: string; summary: string; updated: string; body: string }
+type PbPage = RawPage & { blocks: Block[]; text: string; outline: { id: string; text: string }[] }
+
+const LAST_KEY = 'crm:playbook-page'
+const HOME = ''
+const BIG = '00'
+
+const anchorId = (id: string) => `pb-${id}`
+
+function prepare(raw: RawPage): PbPage {
+  const blocks = parseMarkdown(raw.body)
+  const outline = blocks
+    .filter((b): b is Extract<Block, { t: 'heading' }> => b.t === 'heading' && b.level === 2 && b.text.toLowerCase() !== 'sources')
+    .map((b) => ({ id: b.id, text: b.text }))
+  return { ...raw, blocks, outline, text: [raw.title, raw.summary, ...blocks.map(blockText)].join(' \n ') }
 }
 
-const ACTOR = {
-  You: 'var(--color-brass)',
-  Them: 'var(--color-umb-inquiry)',
-  Automatic: 'var(--color-umb-postcall)',
-} as const
+// "04 The sales call" -> "The sales call". The number stays in the contents, where it helps; in a
+// title or a link it is noise.
+const bare = (title: string) => title.replace(/^\d+(\.\d+)*\s+/, '')
 
-// The path when they book, which is the one that should happen every time.
-//
-// ⚠️ TWO REMINDERS PER CALL, 24 HOURS AND 1 HOUR. This is MICHAEL'S system, not Jonah's.
-//
-// Jonah runs three (24h, 1h, 10m) on Calendly, and says so at 00:41:02 of the 09-03 visit
-// transcript for both calls. Michael chose TidyCal on 2026-10-14 knowing it caps reminders at TWO
-// per booking type: "I don't mind only having two reminders instead of three. A day before and an
-// hour before is perfectly acceptable."
-//
-// So this page shows what he will actually send. **Do not "correct" it back to three** against the
-// transcript: the gap is a decision, and the reasoning is in magic-crm.md.
-const BOOKED: Moment[] = [
-  {
-    when: 'Day 0',
-    action: { title: 'They fill in the form', by: 'Them', detail: 'The thank-you page they land on IS the calendar.' },
-    email: { title: 'Thanks for reaching out', by: 'Automatic', detail: 'Fires off the form, but from YOUR address and written as though you typed it. What happens next, how to grab a slot, promo video and reviews.' },
-  },
-  {
-    when: 'Day 0, minutes later',
-    action: { title: 'They book a slot', by: 'Them', detail: 'Only the next three days are offered.' },
-    email: { title: 'Booking confirmation', by: 'Automatic', seenAs: 'Calendar', detail: 'This is the calendar invite itself, set up in TidyCal (2026-10-15): who it is with, the date and time, the number you call, the promo video link, and a reschedule link. Written about you, not from you.' },
-  },
-  { when: '24 hours before', email: { title: 'Call reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'TidyCal sends ONE message for both reminders: the date and time, the number you call, the promo video, and the reviews.' } },
-  { when: '1 hour before', email: { title: 'Call reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'The same message as the day before.' } },
-  {
-    when: 'The call',
-    action: { title: 'Sales call', by: 'You', detail: 'Book the follow-up before you hang up, on your hidden Follow-Up Call page in TidyCal (Booking types, then the open-in-new-tab icon), with their name and email. Get the name of the person they run it by.' },
-  },
-  {
-    when: 'Within the hour',
-    email: { title: 'The proposal page', by: 'You', detail: 'The event as discussed, the price you quoted, videos, reviews, the case study, and the follow-up date restated.' },
-  },
-  {
-    when: '48 hours before the follow-up',
-    email: { title: 'The testimonial bump', by: 'You', detail: 'One review that matches their event. Name the person they run it by, and restate the follow-up time at the close.' },
-  },
-  { when: '24 hours before', email: { title: 'Follow-up reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'Same flavour, for the Follow-Up Call: the date and time, a reply-with-questions line, and the reviews.' } },
-  { when: '1 hour before', email: { title: 'Follow-up reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'The same message as the day before.' } },
-  {
-    when: 'The follow-up',
-    action: { title: 'Follow-up call', by: 'You', detail: 'If they already said yes, keep it and run it as onboarding.' },
-  },
-]
-
-// They saw the calendar and closed the tab. Daily phone contact, and every email pushes them back
-// to the same calendar page.
-const NOT_BOOKED: Moment[] = [
-  {
-    when: 'Day 0',
-    action: { title: 'Call, twice in a row', by: 'You', detail: 'Two calls back to back signals a real person rather than a scam.' },
-    email: { title: 'Sorry you did not book a call', by: 'You', detail: 'A link straight back to the calendar.' },
-  },
-  {
-    when: 'Day 1',
-    action: { title: 'Call, voicemail, text', by: 'You', detail: 'Name the next attempt out loud: "I will try again tomorrow at this time."' },
-    email: { title: 'People always ask about reviews', by: 'You', detail: 'A link to the reviews, and the calendar again.' },
-  },
-  {
-    when: 'Day 2',
-    action: { title: 'Call', by: 'You' },
-    email: { title: 'Reply and I will send you a link', by: 'You', detail: 'Short, and expecting a reply.' },
-  },
-  {
-    when: 'Day 3',
-    action: { title: 'Call', by: 'You' },
-    email: { title: 'The breakup', by: 'You', detail: 'Then the no or maybe pile.' },
-  },
-]
-
-// After the follow-up call, when they have gone quiet. One a day, and they are named emails with
-// copy already written, not a menu to choose from.
-const GONE_QUIET: Moment[] = [
-  { when: '48 hours after', email: { title: 'A, B, C, D, E', by: 'You', detail: 'Reply with one letter. Customise the joke option to their actual event.' } },
-  { when: 'Next day', email: { title: 'Who You Gonna Call?', by: 'You', detail: 'The Ghostbusters gag. This one pulls the most replies.' } },
-  { when: 'Next day', email: { title: 'You Made A Great Call', by: 'You', detail: 'Written as their future self, after the event.' } },
-  { when: 'Next day', email: { title: 'Is Everything Okay?', by: 'You', detail: '"I am starting to get worried. Were you eaten by a shark?" That is the whole body.' } },
-  { when: 'Next day', email: { title: 'You Win', by: 'You', detail: '"You are the all-time champion of hide and seek."' } },
-  { when: 'Next day', email: { title: 'It is Not You, It is Me', by: 'You', detail: 'The breakup. One more week, then archive.' } },
-]
-
-function Pill({ by }: { by: 'You' | 'Them' | 'Automatic' }) {
-  return (
-    <span
-      className="rounded-full border px-1.5 py-px text-[9.5px] font-semibold"
-      style={{ color: ACTOR[by], borderColor: `color-mix(in oklab, ${ACTOR[by]} 40%, var(--color-line))` }}
-    >
-      {by}
-    </span>
-  )
+// A link may name a page by its full file name ("04.1 The call step by step"), by its title without
+// the number, or by either in a different case.
+function resolver(pages: PbPage[]) {
+  const map = new Map<string, PbPage>()
+  for (const p of pages) {
+    map.set(p.id.toLowerCase(), p)
+    map.set(p.title.toLowerCase(), p)
+    map.set(bare(p.id).toLowerCase(), p)
+  }
+  return (name: string) => map.get(name.trim().toLowerCase()) || null
 }
 
-// ⚠️ THE RAIL IS BUILT FROM EACH COLUMN'S OWN TOP BORDER, not one absolutely positioned line. The
-// columns then carry the rail with them when the track scrolls sideways, so it cannot drift out of
-// register with the dots the way an overlaid line does.
-function HorizontalTimeline({ moments }: { moments: Moment[] }) {
-  return (
-    <div className="board-scroll -mx-1 overflow-x-auto px-1 pb-2">
-      <div className="flex min-w-max">
-        {moments.map((m, i) => (
-          <div key={i} className="flex w-[232px] shrink-0 flex-col px-1.5">
-            {/* Above the line: what a person does. */}
-            <div className="flex min-h-[112px] flex-col justify-end">
-              {m.action && (
-                <div className="rounded-xl border border-line bg-surface p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[13px] font-semibold leading-snug text-parchment">{m.action.title}</p>
-                    <Pill by={m.action.by} />
-                  </div>
-                  {m.action.detail && <p className="mt-1 text-[11.5px] leading-snug text-muted">{m.action.detail}</p>}
-                </div>
-              )}
-            </div>
+// ---- rendering: inline ----------------------------------------------------------------------------
 
-            {/* The line itself, with the moment's label sitting on it.
-                `-mx-1.5` cancels the column's own horizontal padding so the border spans the FULL
-                column width. Without it every column boundary leaves a 6px notch and the rail reads
-                as a row of dashes rather than one continuous line. */}
-            <div className="relative -mx-1.5 my-2 border-t-2 border-line-strong px-1.5 pt-3">
-              <span
-                className="absolute -top-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rounded-full border-2 border-surface-2"
-                style={{ backgroundColor: m.email ? ACTOR[m.email.by] : m.action ? ACTOR[m.action.by] : 'var(--color-line-strong)' }}
-                aria-hidden
-              />
-              <p className="text-center text-[10px] font-semibold uppercase tracking-[0.1em] text-faint">{m.when}</p>
-            </div>
+type Ctx = { go: (pageId: string, heading?: string) => void; find: (name: string) => PbPage | null }
 
-            {/* Below the line: exactly one email, never a group.
-                Light blue = the CLIENT reads it as calendar mail. Plain = they read it as from
-                Michael, whether or not a machine actually sent it. */}
-            <div className="min-h-[124px]">
-              {m.email && (
-                <div
-                  className="rounded-xl border p-3"
-                  style={
-                    m.email.seenAs === 'Calendar'
-                      ? {
-                          backgroundColor: 'color-mix(in oklab, var(--color-umb-postcall) 10%, var(--color-surface))',
-                          borderColor: 'color-mix(in oklab, var(--color-umb-postcall) 32%, var(--color-line))',
-                        }
-                      : { backgroundColor: 'var(--color-surface)', borderColor: 'var(--color-line)' }
-                  }
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="text-[13px] font-semibold leading-snug text-parchment">{m.email.title}</p>
-                    <Pill by={m.email.by} />
-                  </div>
-                  {m.email.detail && <p className="mt-1 text-[11.5px] leading-snug text-muted">{m.email.detail}</p>}
-                  {m.email.seenAs === 'Calendar' && (
-                    <p className="mt-1.5 text-[10.5px] font-semibold" style={{ color: 'var(--color-umb-postcall)' }}>
-                      They see this as calendar mail
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+const linkCls =
+  'font-medium text-brass-bright underline decoration-brass-dim decoration-[1.5px] underline-offset-[3px] hover:decoration-brass'
+
+function renderInline(nodes: Inline[], ctx: Ctx): ReactNode[] {
+  return nodes.map((n, i) => {
+    switch (n.t) {
+      case 'text':
+        return <Fragment key={i}>{n.v}</Fragment>
+      case 'strong':
+        return (
+          <strong key={i} className="font-semibold">
+            {renderInline(n.c, ctx)}
+          </strong>
+        )
+      case 'em':
+        return <em key={i}>{renderInline(n.c, ctx)}</em>
+      case 'code':
+        return (
+          <code key={i} className="rounded bg-surface-3 px-1 py-px text-[0.92em]">
+            {n.v}
+          </code>
+        )
+      case 'link':
+        return (
+          <a key={i} href={n.href} target="_blank" rel="noreferrer" className={linkCls}>
+            {renderInline(n.c, ctx)}
+          </a>
+        )
+      case 'wiki': {
+        const target = n.page ? ctx.find(n.page) : null
+        // A link to a section of the SAME page has no page name ("[[#Sources]]").
+        if (!n.page && n.heading) {
+          return (
+            <button key={i} type="button" className={linkCls} onClick={() => ctx.go('', n.heading)}>
+              {renderInline(n.c, ctx)}
+            </button>
+          )
+        }
+        if (!target) return <Fragment key={i}>{renderInline(n.c, ctx)}</Fragment>
+        return (
+          <button key={i} type="button" className={linkCls} onClick={() => ctx.go(target.id, n.heading)}>
+            {renderInline(n.c, ctx)}
+          </button>
+        )
+      }
+    }
+  })
+}
+
+// ---- rendering: blocks ----------------------------------------------------------------------------
+
+// Each kind of callout is told apart by its ground and its edge, never by fading anything.
+const CALLOUT: Record<string, string> = {
+  quote: 'border-l-[3px] border-brass bg-surface-2',
+  script: 'border border-[#c7d7f7] bg-[#eef3fd]',
+  rule: 'border-l-[3px] border-parchment bg-surface-2',
+  open: 'border-l-[3px] border-[#c27a0e] bg-[#fdf6e9]',
+  note: 'border border-line bg-surface-2',
+}
+
+function renderBlocks(blocks: Block[], ctx: Ctx, small = false): ReactNode[] {
+  const body = small ? 'text-[13.5px] leading-[1.6]' : 'text-[15.5px] leading-[1.7]'
+  return blocks.map((b, i) => {
+    switch (b.t) {
+      case 'heading':
+        if (b.level === 2)
+          return (
+            <h2 key={i} id={anchorId(b.id)} className="mt-11 mb-3 scroll-mt-6 font-display text-[25px] leading-[1.2] text-parchment first:mt-0">
+              {renderInline(b.c, ctx)}
+            </h2>
+          )
+        if (b.level === 3)
+          return (
+            <h3 key={i} id={anchorId(b.id)} className="mt-8 mb-2 scroll-mt-6 text-[17px] font-semibold leading-snug text-parchment">
+              {renderInline(b.c, ctx)}
+            </h3>
+          )
+        return (
+          <h4 key={i} id={anchorId(b.id)} className="mt-6 mb-1.5 scroll-mt-6 text-[15.5px] font-semibold text-parchment">
+            {renderInline(b.c, ctx)}
+          </h4>
+        )
+      case 'para':
+        return (
+          <p key={i} className={`my-3 max-w-[70ch] ${body} text-parchment`}>
+            {renderInline(b.c, ctx)}
+          </p>
+        )
+      case 'list': {
+        const items = b.items.map((it, j) => (
+          <li key={j} className="pl-1.5 marker:font-semibold marker:text-parchment">
+            {renderInline(it.c, ctx)}
+            {it.children.length > 0 && <div className="mt-1">{renderBlocks(it.children, ctx, small)}</div>}
+          </li>
+        ))
+        return b.ordered ? (
+          <ol key={i} start={b.start} className={`my-3 max-w-[70ch] list-decimal space-y-1.5 pl-7 ${body} text-parchment`}>
+            {items}
+          </ol>
+        ) : (
+          <ul key={i} className={`my-3 max-w-[70ch] list-disc space-y-1.5 pl-7 ${body} text-parchment`}>
+            {items}
+          </ul>
+        )
+      }
+      case 'callout': {
+        const kind = CALLOUT[b.kind] ? b.kind : 'note'
+        const title = b.title.length ? renderInline(b.title, ctx) : null
+        if (kind === 'quote') {
+          // The words first, in the serif; who said it and when underneath.
+          return (
+            <figure key={i} className={`my-5 max-w-[70ch] rounded-r-xl px-5 py-4 ${CALLOUT.quote}`}>
+              <blockquote className="font-display text-[17.5px] italic leading-[1.55] text-parchment [&_p]:my-1.5">
+                {renderBlocks(b.blocks, ctx)}
+              </blockquote>
+              {title && <figcaption className="mt-2 text-[13.5px] font-semibold text-parchment">{title}</figcaption>}
+            </figure>
+          )
+        }
+        return (
+          <aside key={i} className={`my-5 max-w-[70ch] rounded-xl px-5 py-4 ${CALLOUT[kind]}`}>
+            {title && <p className="text-[14.5px] font-semibold leading-snug text-parchment">{title}</p>}
+            <div className="[&>*:first-child]:mt-1.5 [&>*:last-child]:mb-0 [&_p]:my-2">{renderBlocks(b.blocks, ctx, small)}</div>
+          </aside>
+        )
+      }
+      case 'quote':
+        return (
+          <blockquote key={i} className="my-4 max-w-[70ch] border-l-[3px] border-line-strong pl-4 italic text-parchment">
+            {renderBlocks(b.blocks, ctx, small)}
+          </blockquote>
+        )
+      case 'table':
+        return (
+          <div key={i} className="my-5 overflow-x-auto rounded-xl border border-line">
+            <table className={`w-full border-collapse text-left ${small ? 'text-[13px]' : 'text-[14px]'} leading-[1.5] text-parchment`}>
+              <thead className="bg-surface-2">
+                <tr>
+                  {b.head.map((c, j) => (
+                    <th key={j} className="border-b border-line-strong px-3.5 py-2.5 align-bottom font-semibold">
+                      {renderInline(c, ctx)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {b.rows.map((r, j) => (
+                  <tr key={j} className="border-b border-line last:border-b-0">
+                    {b.head.map((_, k) => (
+                      <td key={k} className="px-3.5 py-2.5 align-top">
+                        {r[k] ? renderInline(r[k], ctx) : null}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        ))}
-      </div>
-    </div>
-  )
+        )
+      case 'hr':
+        return <hr key={i} className="my-8 border-line" />
+    }
+  })
 }
 
-function Legend() {
-  return (
-    <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11.5px] text-muted">
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ACTOR.You }} />
-        You send it or you do it
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ACTOR.Automatic }} />
-        The scheduler sends it
-      </span>
-      <span className="flex items-center gap-1.5">
-        <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: ACTOR.Them }} />
-        They do it
-      </span>
-      <span className="text-faint">Above the line, what happens. Below the line, the email that goes out.</span>
-      <span className="flex items-center gap-1.5">
-        <span
-          className="h-3 w-5 rounded border"
-          style={{
-            backgroundColor: 'color-mix(in oklab, var(--color-umb-postcall) 10%, var(--color-surface))',
-            borderColor: 'color-mix(in oklab, var(--color-umb-postcall) 32%, var(--color-line))',
-          }}
-        />
-        Blue means the client reads it as coming from the calendar, not from you
-      </span>
-    </div>
-  )
+// The "Sources" section closes every page. It is drawn smaller, under a rule, so it reads as the
+// footnotes it is. Smaller, not lighter.
+function splitSources(blocks: Block[]) {
+  const at = blocks.findIndex((b) => b.t === 'heading' && b.level === 2 && b.text.toLowerCase() === 'sources')
+  return at < 0 ? { main: blocks, sources: [] as Block[] } : { main: blocks.slice(0, at), sources: blocks.slice(at + 1) }
 }
 
-// ⚠️ EVERY SECTION SITS ON ITS OWN SURFACE, AND THAT IS NOT DECORATION.
-//
-// The `.brand-ground` navy is a BAND at the top of the page, not the page itself: measured
-// 2026-10-13, its bottom edge is about 600px tall and it scrolls away, so everything below the first
-// screen is on the light body background. Section headings were written as `text-parchment`, which
-// the brand ground redefines to near-white, and they turned invisible the moment they scrolled past
-// the band. This page is long enough that most of it lives down there.
-//
-// Wrapping each section in a surface makes it self-contained: the token reset on `bg-surface*` gives
-// it dark text on light, so contrast no longer depends on where the section happens to sit, or on
-// what the ground does next.
-function Section({ title, blurb, children }: { title: string; blurb?: string; children: React.ReactNode }) {
-  return (
-    <section className="rounded-2xl border border-line bg-surface-2/50 p-5">
-      <h3 className="font-display text-[19px] text-parchment">{title}</h3>
-      {blurb && <p className="mb-4 mt-1 max-w-3xl text-[13px] leading-relaxed text-muted">{blurb}</p>}
-      <div className={blurb ? '' : 'mt-4'}>{children}</div>
-    </section>
-  )
+// ---- search ---------------------------------------------------------------------------------------
+
+function searchPages(pages: PbPage[], query: string) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const hits: { page: PbPage; snippet: string; score: number }[] = []
+  for (const p of pages) {
+    const hay = p.text.toLowerCase()
+    if (!words.every((w) => hay.includes(w))) continue
+    const inTitle = words.filter((w) => p.title.toLowerCase().includes(w)).length
+    const flat = p.text.replace(/\s+/g, ' ')
+    const at = flat.toLowerCase().indexOf(words[0])
+    const start = Math.max(0, at - 70)
+    const snippet = at < 0 ? p.summary : (start > 0 ? '…' : '') + flat.slice(start, start + 190).trim() + (start + 190 < flat.length ? '…' : '')
+    hits.push({ page: p, snippet, score: inTitle * 10 + (hay.split(words[0]).length - 1) })
+  }
+  return hits.sort((a, b) => b.score - a.score).slice(0, 40)
 }
+
+// Draws the snippet with the searched words in bold (weight, the one emphasis allowed).
+function highlight(text: string, query: string): ReactNode[] {
+  const words = query.split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+  if (!words.length) return [text]
+  const re = new RegExp(`(${words.join('|')})`, 'gi')
+  return text.split(re).map((part, i) => (i % 2 ? <strong key={i} className="font-semibold">{part}</strong> : <Fragment key={i}>{part}</Fragment>))
+}
+
+// ---- the page -------------------------------------------------------------------------------------
 
 export function PlaybookPage() {
-  return (
-    // ⚠️ THE PAGE OWNS ITS OWN SCROLLER. Every page in this app does; nothing above it scrolls.
-    // The wrapper this sits in is `h-screen overflow-hidden`, and the band inside it is about 600px
-    // tall with `overflow: visible`, so a page that forgets this simply gets CLIPPED: the content is
-    // all there, laid out and measurable, and the wheel does nothing. This page shipped that way on
-    // 2026-10-13 and Michael could only see the first two sections.
-    //
-    // `board-scroll h-full overflow-y-auto px-8 pb-12` is the convention, matching FinancePage,
-    // ProposalsPage, ContactsPage and the rest. Keep the padding too: without px-8 the content runs
-    // into the sidebar.
-    <div className="board-scroll h-full space-y-9 overflow-y-auto px-8 pb-12">
-      <div className="rounded-2xl border border-line bg-surface-2/50 p-5">
-        <h2 className="font-display text-[21px] text-parchment">Your business is a doctor's office</h2>
-        <p className="mt-2 max-w-3xl text-[13.5px] leading-relaxed text-muted">
-          That one idea is underneath the whole process. Nobody rings a doctor to say they are thinking about coming in
-          about their foot. They book an appointment.
-        </p>
-        <p className="mt-3 max-w-3xl border-l-2 pl-3 text-[13.5px] italic leading-relaxed text-parchment" style={{ borderColor: 'var(--color-brass-dim)' }}>
-          "If it's not an official business, it's just some guy that does magic tricks, then I feel weird for pestering
-          you, and I also feel weird for dropping you. But now both make sense. It's an official thing. Let me even
-          annoy you because this is a business, and I want to know the answer. Or if you're not going to answer, okay,
-          great. You're not a real client. I'm dropping you."
-        </p>
-        <p className="mt-2 text-[12px] text-faint">Your own words, on Jonah's visit, 2026-09-03.</p>
+  const [pages, setPages] = useState<PbPage[] | null>(null)
+  const [err, setErr] = useState('')
+  const [folder, setFolder] = useState('')
+  // Which page is open, and the section to land on when it opens (from a link to "Page#Heading").
+  // Both live in one value so a navigation is one change and the scroll effect needs no state of its own.
+  const [nav, setNav] = useState<{ id: string; jump: string }>(() => ({ id: localStorage.getItem(LAST_KEY) || HOME, jump: '' }))
+  const current = nav.id
+  const [query, setQuery] = useState('')
+  const scroller = useRef<HTMLDivElement>(null)
+
+  const load = useCallback(() => {
+    fetch('/api/playbook')
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.error) throw new Error(data.error)
+        setFolder(String(data?.folder || ''))
+        setPages((Array.isArray(data?.pages) ? data.pages : []).map(prepare))
+        setErr('')
+      })
+      .catch((e) => setErr(e?.message || 'Could not load the Playbook.'))
+  }, [])
+
+  // Pages are files on disk, so an edit made elsewhere shows when the window comes back to the front.
+  useEffect(() => {
+    load()
+    const onFocus = () => load()
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [load])
+
+  const find = useMemo(() => resolver(pages || []), [pages])
+  const byId = useMemo(() => new Map((pages || []).map((p) => [p.id, p])), [pages])
+  const byNum = useMemo(() => new Map((pages || []).map((p) => [p.num, p])), [pages])
+  const childrenOf = useCallback((num: string) => (pages || []).filter((p) => p.parentNum === num), [pages])
+  const chapters = useMemo(() => (pages || []).filter((p) => !p.parentNum && p.num !== BIG), [pages])
+  // Reading order for next and previous: every page in number order, the Big projects list excepted.
+  const order = useMemo(() => (pages || []).filter((p) => p.num !== BIG), [pages])
+
+  // A page renamed or removed since it was last open simply shows the front page.
+  const page = current ? byId.get(current) || null : null
+
+  useEffect(() => {
+    if (current) localStorage.setItem(LAST_KEY, current)
+    else localStorage.removeItem(LAST_KEY)
+  }, [current])
+
+  // After a page change, land at the top, or on the section a link pointed at.
+  useEffect(() => {
+    const target = nav.jump ? document.getElementById(anchorId(nav.jump)) : null
+    if (target) target.scrollIntoView({ block: 'start' })
+    else if (scroller.current) scroller.current.scrollTop = 0
+  }, [nav])
+
+  const go = useCallback(
+    (pageId: string, heading?: string) => {
+      setQuery('')
+      const slugged = heading ? slug(heading) : ''
+      if ((!pageId && slugged) || (pageId && pageId === current)) {
+        // Same page: just scroll.
+        if (slugged) document.getElementById(anchorId(slugged))?.scrollIntoView({ block: 'start' })
+        return
+      }
+      setNav({ id: pageId, jump: slugged })
+    },
+    [current],
+  )
+  const ctx: Ctx = { go, find }
+
+  // ---- pieces, as plain functions ----
+
+  const crumbs = (p: PbPage) => {
+    const trail: PbPage[] = []
+    let up = p.parentNum ? byNum.get(p.parentNum) : undefined
+    while (up) {
+      trail.unshift(up)
+      up = up.parentNum ? byNum.get(up.parentNum) : undefined
+    }
+    return (
+      <nav className="mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] text-parchment">
+        <button type="button" className="hover:underline" onClick={() => go(HOME)}>
+          Playbook
+        </button>
+        {trail.map((t) => (
+          <Fragment key={t.id}>
+            <span aria-hidden="true">/</span>
+            <button type="button" className="hover:underline" onClick={() => go(t.id)}>
+              {bare(t.title)}
+            </button>
+          </Fragment>
+        ))}
+      </nav>
+    )
+  }
+
+  const searchBox = (extra = '') => (
+    <label className={`block ${extra}`}>
+      <span className="sr-only">Search the Playbook</span>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search the Playbook"
+        className="w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-[14px] text-parchment placeholder:text-muted focus:border-brass focus:outline-none"
+      />
+    </label>
+  )
+
+  const treeRow = (p: PbPage, depth: number) => {
+    const active = p.id === current
+    return (
+      <button
+        key={p.id}
+        type="button"
+        onClick={() => go(p.id)}
+        className={[
+          'flex w-full items-baseline gap-2 rounded-md py-1 pr-2 text-left leading-snug transition-colors',
+          depth ? 'pl-7 text-[13.5px]' : 'pl-2 text-[14px] font-medium',
+          active ? 'bg-surface-3 font-semibold text-parchment' : 'text-parchment hover:bg-surface-2',
+        ].join(' ')}
+      >
+        {!depth && <span className="w-5 shrink-0 tabular-nums">{p.num === BIG ? '' : Number(p.num)}</span>}
+        <span>{bare(p.title)}</span>
+      </button>
+    )
+  }
+
+  const tree = () => {
+    const open = page ? (page.parentNum ? page.parentNum : page.num) : ''
+    const big = byNum.get(BIG)
+    return (
+      <div className="space-y-0.5">
+        <button
+          type="button"
+          onClick={() => go(HOME)}
+          className={`w-full rounded-md px-2 py-1 text-left text-[14px] font-semibold text-parchment ${!current ? 'bg-surface-3' : 'hover:bg-surface-2'}`}
+        >
+          Front page
+        </button>
+        {big && treeRow(big, 0)}
+        <div className="my-2 border-t border-line" />
+        {chapters.map((c) => (
+          <Fragment key={c.id}>
+            {treeRow(c, 0)}
+            {c.num === open && childrenOf(c.num).map((k) => treeRow(k, 1))}
+          </Fragment>
+        ))}
       </div>
+    )
+  }
 
-      <Section
-        title="BAM FAM, in one line"
-        blurb="Book A Meeting From A Meeting. You never leave a call without the next one in the calendar, and you book it every single time, not just when the deal feels shaky."
-      >
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-          {[
-            {
-              h: 'Say it as a walkthrough, not a check-in',
-              p: '"Let me put it all together in a proposal, and in three days let\'s go through it together. If there are any other decision makers, I would love to be there with them." The follow-up is a walkthrough of a document that does not exist yet, which is why it never feels like pestering.',
-            },
-            {
-              h: 'Never ask a yes/no question',
-              p: '"So that you don\'t have to follow up with me endlessly, let\'s schedule a call after you\'ve spoken with them. Is this a chat later tonight kind of thing, or a later this week kind of thing?" Always A or B. Ask yes or no and you get a no.',
-            },
-            {
-              h: 'Book it close',
-              p: 'Two or three days out, never two weeks. A tight gap is what keeps the number of follow-up emails down, which is the opposite of how it feels.',
-            },
-          ].map((c) => (
-            <div key={c.h} className="rounded-xl border border-line bg-surface p-4">
-              <p className="text-[14px] font-semibold text-parchment">{c.h}</p>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-muted">{c.p}</p>
-            </div>
+  const results = () => {
+    const hits = searchPages(pages || [], query)
+    return (
+      <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+        <h2 className="font-display text-[24px] text-parchment">
+          {hits.length ? `${hits.length} page${hits.length === 1 ? '' : 's'} mention “${query.trim()}”` : `Nothing in the Playbook mentions “${query.trim()}”`}
+        </h2>
+        {!hits.length && <p className="mt-2 text-[15px] text-parchment">Try fewer words, or a different word for the same thing.</p>}
+        <ol className="mt-5 divide-y divide-line">
+          {hits.map((h) => (
+            <li key={h.page.id}>
+              <button type="button" onClick={() => go(h.page.id)} className="block w-full py-3.5 text-left hover:bg-surface-2">
+                <span className="block text-[15.5px] font-semibold text-parchment">{bare(h.page.title)}</span>
+                <span className="mt-1 block max-w-[75ch] text-[14px] leading-[1.55] text-parchment">{highlight(h.snippet, query)}</span>
+              </button>
+            </li>
           ))}
-        </div>
-        <p className="mt-3 max-w-3xl text-[12.5px] leading-relaxed text-faint">
-          It works even when the call never happens. Around thirty percent do not, and almost all of those people send
-          an answer before cancelling. The date is a goalpost, not a meeting.
-        </p>
-      </Section>
+        </ol>
+      </article>
+    )
+  }
 
-      <Section
-        title="The timeline, when they book"
-        blurb="Ten moments from form fill to the follow-up call. Eight emails go out. Three read as coming from you and five read as calendar mail, and once this is set up you only send two of the eight by hand. Scroll sideways."
-      >
-        <Legend />
-        <HorizontalTimeline moments={BOOKED} />
-      </Section>
+  const pageList = (list: PbPage[]) => (
+    <ol className="divide-y divide-line">
+      {list.map((k) => (
+        <li key={k.id}>
+          <button type="button" onClick={() => go(k.id)} className="group block w-full py-3 text-left">
+            <span className="block text-[15.5px] font-semibold text-brass-bright group-hover:underline">{bare(k.title)}</span>
+            {k.summary && <span className="mt-0.5 block max-w-[72ch] text-[14px] italic leading-[1.5] text-parchment">{k.summary}</span>}
+          </button>
+        </li>
+      ))}
+    </ol>
+  )
 
-      <Section
-        title="When they do not book a slot"
-        blurb="This used to be the default path. Once the calendar is on the thank-you page it becomes the exception, and it is a phone sequence with an email attached to each call. Every one of these emails links back to the same calendar page."
-      >
-        <HorizontalTimeline moments={NOT_BOOKED} />
-      </Section>
+  const front = () => {
+    const big = byNum.get(BIG)
+    const bigParts = big ? splitSources(big.blocks) : null
+    return (
+      <div className="space-y-7">
+        {big && bigParts && (
+          <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+            <h2 className="font-display text-[30px] leading-tight text-parchment">{bare(big.title)}</h2>
+            {big.summary && <p className="mt-1.5 max-w-[70ch] text-[15.5px] italic text-parchment">{big.summary}</p>}
+            <div className="mt-5">{renderBlocks(bigParts.main, ctx)}</div>
+          </article>
+        )}
+        <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+          <h2 className="font-display text-[30px] leading-tight text-parchment">Contents</h2>
+          <p className="mt-1.5 max-w-[70ch] text-[15.5px] italic text-parchment">
+            How the business runs, start to finish. Open any chapter for its pages.
+          </p>
+          <ol className="mt-6 divide-y divide-line">
+            {chapters.map((c) => {
+              const kids = childrenOf(c.num)
+              return (
+                <li key={c.id} className="grid grid-cols-[2.25rem_1fr] gap-x-3 py-4">
+                  <span className="pt-0.5 font-display text-[20px] leading-none tabular-nums text-parchment">{Number(c.num)}</span>
+                  <div>
+                    <button type="button" onClick={() => go(c.id)} className="text-left font-display text-[20px] leading-tight text-parchment hover:underline">
+                      {bare(c.title)}
+                    </button>
+                    {c.summary && <p className="mt-1 max-w-[70ch] text-[14.5px] italic leading-[1.5] text-parchment">{c.summary}</p>}
+                    {kids.length > 0 && (
+                      <ul className="mt-2 flex flex-wrap gap-x-5 gap-y-1">
+                        {kids.map((k) => (
+                          <li key={k.id}>
+                            <button type="button" onClick={() => go(k.id)} className={`${linkCls} text-[14px]`}>
+                              {bare(k.title)}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        </article>
+      </div>
+    )
+  }
 
-      <Section
-        title="When they go quiet after the call"
-        blurb="One a day, in this order. The copy for all five Ghostbusters is already written, in Library/reference/ghostbuster-emails.txt. Two buckets only: valuable, or funny. A follow-up that is neither does not get sent."
-      >
-        <HorizontalTimeline moments={GONE_QUIET} />
-      </Section>
+  const reader = (p: PbPage) => {
+    const { main, sources } = splitSources(p.blocks)
+    const kids = childrenOf(p.num)
+    const at = order.findIndex((x) => x.id === p.id)
+    const prev = at > 0 ? order[at - 1] : null
+    const next = at >= 0 && at < order.length - 1 ? order[at + 1] : null
+    return (
+      <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+        {crumbs(p)}
+        <h1 className="font-display text-[34px] leading-[1.12] text-parchment">{bare(p.title)}</h1>
+        {p.summary && <p className="mt-2 max-w-[70ch] text-[16px] italic leading-[1.5] text-parchment">{p.summary}</p>}
 
-      <Section title="Rules that apply to every email in the run">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {[
-            ['SPEAR', 'Short, personal, and expecting a reply. That last part is how you get answers rather than reads.'],
-            ['The signature', 'The promo video and the reviews go in every single email. Jonah calls it a signature for a reason.'],
-            ['Never naggy', '"Do you have any questions?" is dead. If they had questions they would have asked them. Send something useful or something funny.'],
-            ['No fake scarcity', 'Only say the date is filling up if it actually is. Check the calendar first.'],
-            ['Never guilt', 'Guilt has never moved anybody to action in a business setting. Not once.'],
-            ['Make the no easy', 'A fast no is worth more than a slow maybe. It gets a dead lead out of the pipeline.'],
-          ].map(([h, p]) => (
-            <div key={h} className="rounded-xl border border-line bg-surface p-3.5">
-              <p className="text-[13.5px] font-semibold text-parchment">{h}</p>
-              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{p}</p>
+        {p.outline.length >= 3 && (
+          <nav className="mt-6 rounded-xl border border-line bg-surface-2 px-5 py-4">
+            <p className="text-[14px] font-semibold text-parchment">On this page</p>
+            <ol className="mt-2 grid gap-x-8 gap-y-1 sm:grid-cols-2">
+              {p.outline.map((h) => (
+                <li key={h.id}>
+                  <button type="button" className={`${linkCls} text-left text-[14px]`} onClick={() => go('', h.id)}>
+                    {h.text}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
+
+        <div className="mt-7">{renderBlocks(main, ctx)}</div>
+
+        {kids.length > 0 && (
+          <section className="mt-10 rounded-xl border border-line bg-surface-2 px-5 py-3">
+            <h2 className="pt-2 font-display text-[21px] text-parchment">Pages in this chapter</h2>
+            {pageList(kids)}
+          </section>
+        )}
+
+        {sources.length > 0 && (
+          <footer className="mt-10 border-t border-line pt-5">
+            <h2 className="text-[14px] font-semibold text-parchment">Sources</h2>
+            <div className="mt-1">{renderBlocks(sources, ctx, true)}</div>
+          </footer>
+        )}
+
+        {(prev || next) && (
+          <nav className="mt-8 grid grid-cols-2 gap-4 border-t border-line pt-5 text-[14px] text-parchment">
+            <div>
+              {prev && (
+                <button type="button" onClick={() => go(prev.id)} className="text-left">
+                  <span className="block italic">Previous</span>
+                  <span className={linkCls}>{bare(prev.title)}</span>
+                </button>
+              )}
             </div>
-          ))}
-        </div>
-      </Section>
-
-      <Section title="The exceptions worth remembering">
-        <div className="space-y-3">
-          {[
-            [
-              'Weddings',
-              'They are booking a year and a half out and they will think about it forever. Run the same play, but get the couple together: "I would hate for you to say this is the thing you want, and then somebody else books it, because there are only so many Saturdays in December."',
-            ],
-            [
-              'Private events should be easier than corporate',
-              'They are usually booking two or three weeks out and there is no committee to consult.',
-            ],
-            [
-              'Sometimes the right call is no follow-up call at all',
-              'Karl Richardson, 2026-08-21: mid-decision with his wife, had asked to be pinged, and already apologising for being slow. A formal appointment would have added pressure. You left it open and set yourself a text instead. That judgement was right and the default should not override it.',
-            ],
-            [
-              'When they refuse the follow-up call',
-              'Do not fight it and do not chase. Send the proposal page and let them book off it if they want to.',
-            ],
-          ].map(([h, p]) => (
-            <div key={h} className="rounded-xl border border-line bg-surface p-4">
-              <p className="text-[14px] font-semibold text-parchment">{h}</p>
-              <p className="mt-1.5 max-w-3xl text-[13px] leading-relaxed text-muted">{p}</p>
+            <div className="text-right">
+              {next && (
+                <button type="button" onClick={() => go(next.id)} className="text-right">
+                  <span className="block italic">Next</span>
+                  <span className={linkCls}>{bare(next.title)}</span>
+                </button>
+              )}
             </div>
-          ))}
-        </div>
-      </Section>
+          </nav>
+        )}
+      </article>
+    )
+  }
 
-      <div className="rounded-2xl border border-line bg-surface-2/40 p-4">
-        <p className="text-[13px] leading-relaxed text-muted">
-          Sourced from Jonah Babins's visit, 3 to 5 September 2026, with mechanics from the upgraded 14 Magic Emails
-          recording and two Win the Week calls. Where the visit disagrees with anything older, the visit wins.
+  // ---- states ----
+
+  let mainView: ReactNode
+  if (err && !pages) {
+    mainView = (
+      <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+        <h2 className="font-display text-[24px] text-parchment">The Playbook did not load</h2>
+        <p className="mt-2 text-[15px] text-parchment">{err}</p>
+      </article>
+    )
+  } else if (!pages) {
+    mainView = <p className="px-2 text-[14px] text-parchment">Loading the Playbook…</p>
+  } else if (!pages.length) {
+    mainView = (
+      <article className="rounded-2xl border border-line bg-surface px-10 py-8">
+        <h2 className="font-display text-[24px] text-parchment">The Playbook has no pages yet</h2>
+        <p className="mt-2 max-w-[70ch] text-[15px] leading-[1.6] text-parchment">
+          Its pages are the markdown files in <code className="rounded bg-surface-3 px-1">{folder || 'Business/Playbook pages'}</code>.
         </p>
-        <p className="mt-2 text-[12.5px] leading-relaxed text-faint">
-          This is a first pass covering the general process and the email timeline. It is meant to grow when the BAM FAM
-          recordings land. The long-form versions live in <span className="text-muted">sales.md</span> and{' '}
-          <span className="text-muted">proposal-playbook.md</span>.
-        </p>
+      </article>
+    )
+  } else if (query.trim()) {
+    mainView = results()
+  } else if (page) {
+    mainView = reader(page)
+  } else {
+    mainView = front()
+  }
+
+  return (
+    <div ref={scroller} className="board-scroll h-full overflow-y-auto px-8 pb-12">
+      <div className="mx-auto flex max-w-[1240px] items-start gap-7">
+        <aside className="sticky top-0 hidden max-h-[calc(100vh-9rem)] w-[268px] shrink-0 overflow-y-auto rounded-2xl border border-line bg-surface p-3.5 xl:block">
+          {searchBox('mb-3')}
+          {pages && pages.length > 0 && tree()}
+        </aside>
+        <main className="min-w-0 flex-1">
+          {searchBox('mb-4 xl:hidden')}
+          {mainView}
+        </main>
       </div>
     </div>
   )
