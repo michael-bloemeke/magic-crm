@@ -98,15 +98,37 @@ export async function proposalStatus(sb: SB, projectId: string) {
 }
 
 // "Start a proposal": the same seeded draft the Mac's ensureProposal makes.
+// The Mac's seed rules (crm-proposals.mjs): keep these three in step with it.
+const FIXED_RECOMMENDATION = 'The performance styles we talked about on the call are described in more detail below.'
+const PRESET_FOR_TYPE: Record<string, string> = { wedding: 'wedding', corporate: 'corporate', 'holiday-party': 'corporate', bachelorette: 'house', private: 'house' }
+async function presetReviews(sb: SB, key: string) {
+  const { data, error } = await sb.from('proposal_library').select('reviews,review_presets').eq('id', 1).maybeSingle()
+  if (error) throw new Error(error.message)
+  const bank: any[] = Array.isArray(data?.reviews) ? data.reviews : []
+  const ids: string[] = (data?.review_presets && (data.review_presets as any)[key]) || []
+  return ids.map((id) => bank.find((r) => r.id === id)).filter(Boolean)
+    .map((r: any) => ({ name: r.name, text: r.text, company: r.company || '', highlight: r.highlight || [], bank_id: r.id }))
+}
+
 export async function proposalStart(sb: SB, projectId: string) {
   const existing = await loadRow(sb, projectId)
   if (existing) return proposalStatus(sb, projectId)
   const project = await loadProject(sb, projectId)
   if (!project) throw new Error(`No project "${projectId}".`)
   const type = normaliseType(project.event_type)
+  // Seeded exactly as the Mac seeds one (crm-proposals.mjs ensureProposal, since 2026-11-26): the fixed
+  // lede, no styles yet, and the usual reviews for this kind of event from the saved library's quick
+  // sets. The old per-type REVIEW_BANK is only the fallback if the library cannot be read.
+  let reviews: unknown[] = (REVIEW_BANK as any)[type] || REVIEW_BANK.private
+  try {
+    const preset = await presetReviews(sb, PRESET_FOR_TYPE[type] || 'general')
+    if (preset.length) reviews = preset
+  } catch (e) {
+    console.warn('[phone-api] proposal library unavailable, seeding the old review set:', (e as Error)?.message || e)
+  }
   const row = {
-    project_id: projectId, token: newToken(), status: 'draft', event_type: type, hero_line: '', recommendation: '', packages: [],
-    reviews: (REVIEW_BANK as any)[type] || REVIEW_BANK.private, clients: CLIENT_LOGOS,
+    project_id: projectId, token: newToken(), status: 'draft', event_type: type, hero_line: '', recommendation: FIXED_RECOMMENDATION, styles: [], packages: [],
+    reviews, clients: CLIENT_LOGOS,
     photos: (PHOTO_SETS as any)[type] || PHOTO_SETS.private, video_id: DEFAULT_VIDEO_ID, expires_at: defaultExpiry(project.event_date),
   }
   const { error } = await sb.from('proposals').insert(row)

@@ -482,11 +482,13 @@ export function frontHtml(pages) {
 // Search results for the phone, with the searched words in bold.
 export function resultsHtml(pages, query) {
   const hits = searchPages(pages, query)
-  if (!hits.length) return `<p class="pb-empty">Nothing in the Playbook matches "${esc(query)}".</p>`
+  const q = String(query).trim()
+  if (!hits.length) return `<p class="pb-count">Nothing in the Playbook mentions “${esc(q)}”</p>`
+  const count = `<p class="pb-count">${hits.length} page${hits.length === 1 ? '' : 's'} mention “${esc(q)}”</p>`
   const words = String(query).split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   const re = new RegExp(`(${words.join('|')})`, 'gi')
   const mark = (t) => String(t).split(re).map((part, i) => (i % 2 ? `<strong>${esc(part)}</strong>` : esc(part))).join('')
-  return hits
+  return count + hits
     .map((h) => `<button type="button" class="pb-row" data-page="${esc(h.page.id)}" data-heading=""><span class="pb-row-t">${esc(bare(h.page.title))}</span><span class="pb-row-s">${mark(h.snippet)}</span></button>`)
     .join('')
 }

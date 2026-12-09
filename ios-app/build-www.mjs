@@ -30,6 +30,7 @@ const FILES = [
   'email-templates.js',
   'showbuilder-core.js',
   'dailyreport-core.js',
+  'playbook-core.js',
   'vendor/supabase-js.js',
   'vendor/node-process.js',
   'vendor/node-buffer.js',

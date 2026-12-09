@@ -4,6 +4,8 @@ export const CALLS = []
 export const DAILY = { row: null, events: [], calendarFails: false }
 // The gig summary (2026-11-14): the saved row per project, set by each test.
 export const GIGSUM = { rows: {} }
+// The Playbook (2026-12-09): the pages as the Mac copies them to playbook_pages.
+export const PLAYBOOK = { pages: [], fails: false }
 export const SHOW_ROWS = []
 import { normalizeDoc, sortDocs } from '../showbuilder-core.js'
 
@@ -98,7 +100,7 @@ export const STUB = {
     return Promise.resolve({ ok: true })
   },
   EXPENSE_CADENCES: ['monthly', 'quarterly', 'yearly', 'weekly', 'one-time'],
-  loadEverything: () => Promise.resolve({}),
+  loadEverything: () => { CALLS.push({ name: 'loadEverything', args: [] }); return Promise.resolve({}) },
   dataChangedSinceLastLoad: () => Promise.resolve(false),
   getSession: () => Promise.resolve(null),
   signIn: rec('signIn'), signOut: rec('signOut'),
@@ -158,6 +160,11 @@ export const STUB = {
   duplicateShow: (id) => { CALLS.push({ name: 'duplicateShow', args: [id] }); const s = SHOW_ROWS.find((x) => x.id === id); const c = JSON.parse(JSON.stringify({ ...s, id: 'show-' + (SHOW_ROWS.length + 1), name: 'Copy of ' + s.name })); SHOW_ROWS.push(c); return Promise.resolve(JSON.parse(JSON.stringify(c))) },
   deleteShow: (id) => { CALLS.push({ name: 'deleteShow', args: [id] }); const i = SHOW_ROWS.findIndex((x) => x.id === id); if (i >= 0) SHOW_ROWS.splice(i, 1); return Promise.resolve() },
   // The daily report (2026-11-11).
+  // Settings writes (crm_config is one merged row): recorded, and handed back as the merged result.
+  saveConfigPatch: (p) => { CALLS.push({ name: 'saveConfigPatch', args: [p] }); return Promise.resolve(JSON.parse(JSON.stringify(p))) },
+  // The Playbook (2026-12-09).
+  loadPlaybookPages: () => { CALLS.push({ name: 'loadPlaybookPages', args: [] }); return PLAYBOOK.fails ? Promise.reject(new Error('offline')) : Promise.resolve({ pages: JSON.parse(JSON.stringify(PLAYBOOK.pages)), changed: true }) },
+  cachedPlaybookPages: () => null,
   // The gig summary (2026-11-14).
   loadGigSummary: (id) => { CALLS.push({ name: 'loadGigSummary', args: [id] }); const r = GIGSUM.rows[id]; return Promise.resolve(r ? JSON.parse(JSON.stringify(r)) : null) },
   requestGigSummary: (id) => { CALLS.push({ name: 'requestGigSummary', args: [id] }); GIGSUM.rows[id] = Object.assign({ summary: null, generatedAt: '' }, GIGSUM.rows[id] || {}, { status: 'requested', error: '' }); return Promise.resolve() },

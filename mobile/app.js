@@ -27,7 +27,10 @@ import {
   sbList, sbGet, sbSave, sbMutateShow, sbMutatePacking, sbDelete, sbUploadAudio, sbAudioUrls,
   loadDayEvents, loadDailyNotes, loadDailyStatus, requestDailyNotes,
   loadGigSummary, requestGigSummary,
+  loadPlaybookPages, cachedPlaybookPages,
 } from './supabase-data.js'
+// The Playbook's pages (2026-12-09): read, linked, and searched the same way as on the Mac.
+import * as PB from './playbook-core.js'
 // The Show Builder's rules, shared with the Mac's server (see showbuilder-core.js).
 import {
   getShowOrder, showInfo, formatDuration, cleanShow, normalizeDoc, newId, nodeKind, nodeRef, nodeItem, nodeSize,
@@ -946,21 +949,23 @@ function openArchiveSheet(p) {
     sh.body.innerHTML = ''
     sh.body.appendChild(el('<div class="hint" style="margin:0 0 10px">Removes it from the pipeline. You can return it anytime.</div>'))
     if (editing) {
-      var list = reasons.slice()
+      // "Other" is not in the editable list; it is always offered, and always last (the Mac's rule).
+      var list = reasons.filter(function (r) { return r !== 'Other' })
       list.forEach(function (r, i) {
         var row = el('<div class="setf"><input class="field-input"><button class="setf-x" aria-label="Remove">×</button></div>')
         row.querySelector('input').value = r
         row.querySelector('input').addEventListener('input', function (e) { list[i] = e.target.value })
-        row.querySelector('button').addEventListener('click', function () { reasons.splice(i, 1); draw() })
+        row.querySelector('button').addEventListener('click', function () { list.splice(i, 1); reasons = list.concat(['Other']); draw() })
         sh.body.appendChild(row)
       })
       var add = el('<button class="linkbtn">+ Add reason</button>')
-      add.addEventListener('click', function () { reasons = list.concat(['']); draw() })
+      add.addEventListener('click', function () { reasons = list.concat(['', 'Other']); draw() })
       sh.body.appendChild(add)
+      sh.body.appendChild(el('<div style="margin:8px 0 0;font-size:12px;font-style:italic">"Other" (free text) is always available.</div>'))
       var bar = el('<div class="addrow" style="margin-top:12px"><button class="btn-ghost">Cancel</button><button class="btn-gold">Save list</button></div>')
       bar.children[0].addEventListener('click', function () { reasons = ((SNAP.config && SNAP.config.archiveReasons) || []).slice(); editing = false; draw() })
       bar.children[1].addEventListener('click', function () {
-        var clean = list.map(function (x) { return String(x).trim() }).filter(Boolean)
+        var clean = list.map(function (x) { return String(x).trim() }).filter(function (x) { return x && x !== 'Other' }).concat(['Other'])
         doWrite(saveConfigPatch({ archiveReasons: clean }), 'Reasons saved', function () { SNAP.config.archiveReasons = clean; reasons = clean.slice(); editing = false; draw() })
       })
       sh.body.appendChild(bar)
@@ -970,19 +975,25 @@ function openArchiveSheet(p) {
     var head = el('<div class="fld-l" style="display:flex;justify-content:space-between">Reason<button class="linkbtn" style="padding:0;font-size:12px">Edit list</button></div>')
     head.querySelector('button').addEventListener('click', function () { editing = true; draw() })
     sh.body.appendChild(head)
+    // Like the Mac (ArchiveReasonModal): the first reason is chosen to start with, and "Other" needs
+    // its own words before Archive will go (a bare "Other" tells him nothing a year later).
     var sel = document.createElement('select'); sel.className = 'field-input'
-    sel.appendChild(el('<option value="">Choose a reason…</option>'))
     opts.forEach(function (r) { var o = document.createElement('option'); o.value = r; o.textContent = r; sel.appendChild(o) })
+    sel.value = opts[0] || ''
     sh.body.appendChild(sel)
-    var otherIn = document.createElement('input'); otherIn.className = 'field-input'; otherIn.placeholder = 'What happened?'; otherIn.style.marginTop = '8px'; otherIn.style.display = 'none'
+    var otherIn = document.createElement('input'); otherIn.className = 'field-input'; otherIn.placeholder = 'Enter a reason…'; otherIn.style.marginTop = '8px'; otherIn.style.display = 'none'
     sh.body.appendChild(otherIn)
-    sel.addEventListener('change', function () { otherIn.style.display = sel.value === 'Other' ? 'block' : 'none'; if (sel.value === 'Other') setTimeout(function () { otherIn.focus() }, 20) })
     sh.body.appendChild(contactTagger(p))
     var bar2 = el('<div class="addrow" style="margin-top:14px"><button class="btn-ghost">Cancel</button><button class="btn-gold">Archive</button></div>')
+    var finalReason = function () { return sel.value === 'Other' ? otherIn.value.trim() : sel.value }
+    var gate = function () { bar2.children[1].disabled = !finalReason(); bar2.children[1].style.opacity = bar2.children[1].disabled ? 0.45 : 1 }
+    sel.addEventListener('change', function () { otherIn.style.display = sel.value === 'Other' ? 'block' : 'none'; if (sel.value === 'Other') setTimeout(function () { otherIn.focus() }, 20); gate() })
+    otherIn.addEventListener('input', gate)
+    gate()
     bar2.children[0].addEventListener('click', sh.close)
     bar2.children[1].addEventListener('click', function () {
-      var reason = sel.value === 'Other' ? (otherIn.value.trim() || 'Other') : sel.value
-      if (!reason) { toast('Pick a reason first.', 'err'); return }
+      var reason = finalReason()
+      if (!reason) { toast(sel.value === 'Other' ? 'Enter a reason first.' : 'Pick a reason first.', 'err'); return }
       doWrite(archiveProject(p.id, reason), 'Archived', function (r) {
         p.bucket = 'archived'; p.stageId = ''; p.archiveReason = r.archiveReason || reason || ''
         p.activityLog = r.activityLog
@@ -1224,8 +1235,9 @@ function proposalSection(p) {
   // The Mac's ProposalCard (2026-10-23): one control showing the next thing to do, and a status line
   // the server moves on its own. Start, publish (which also leaves the email in Gmail as a DRAFT,
   // never sent), draft the email, reset the view count, take it down. All through phone-api, since
-  // the proposals table is server-only. Building the page's CONTENT is still done with Claude, as on
-  // the Mac.
+  // the proposals table is server-only. Writing the page's CONTENT (styles, packages, reviews) is done
+  // in the Mac's proposal editor (ProposalEditor.tsx, 2026-11-26); a proposal started here is seeded
+  // exactly as one started on the Mac (phone-api proposalStart).
   var wrap = el('<div></div>')
   wrap.appendChild(sectionLabel('Proposal'))
   var card = el('<div class="fin-card prop-card"><div class="fin-h">Checking…</div></div>')
@@ -1244,7 +1256,7 @@ function proposalSection(p) {
   function draw(r) {
     card.innerHTML = ''
     if (!r || !r.exists) {
-      card.appendChild(el('<p class="fin-h" style="margin:0 0 10px">No proposal page for this client yet. Starting one seeds the reviews, photos and logo wall for this event type; the packages and the write-up get filled in with Claude.</p>'))
+      card.appendChild(el('<p class="fin-h" style="margin:0 0 10px">No proposal page for this client yet. Starting one fills in the usual reviews, photos, and logo wall for this event type. The styles and packages are added in the proposal editor on the Mac.</p>'))
       if (p.bucket === 'active') {
         var st = el('<button class="btn-gold" style="width:100%">Start a proposal</button>')
         st.addEventListener('click', function () { act('proposal-start', 'Proposal started') })
@@ -6996,12 +7008,14 @@ function sameLoc(a, b) {
   if (a.detail || b.detail) return a.detail === b.detail
   if (a.tab === 'show' && b.tab === 'show') return a.show === b.show
   if (a.tab === 'bshow' && b.tab === 'bshow') return a.show === b.show
+  if (a.tab === 'playbook' && b.tab === 'playbook') return (a.pb || '') === (b.pb || '') // each Playbook page is its own place
   return a.tab === b.tab
 }
 function noteLoc(loc) {
+  if (loc.tab === 'playbook' && !loc.detail && loc.pb == null) loc.pb = PB_OPEN
   if (LAST_LOC && !sameLoc(LAST_LOC, loc)) {
     if (!NAV_RESTORING) {
-      var prev = { tab: LAST_LOC.tab, detail: LAST_LOC.detail, ptab: LAST_LOC.ptab, show: LAST_LOC.show || null, y: window.scrollY || 0, sheet: HOME_SHEET }
+      var prev = { tab: LAST_LOC.tab, detail: LAST_LOC.detail, ptab: LAST_LOC.ptab, show: LAST_LOC.show || null, pb: LAST_LOC.pb || '', y: window.scrollY || 0, sheet: HOME_SHEET }
       NAV_STACK.push(prev)
       if (NAV_STACK.length > NAV_MAX) NAV_STACK.shift()
     }
@@ -7031,6 +7045,10 @@ function backTarget() {
 function backLabel(e) {
   if (e.tab === 'show') return (showById(e.show) || {}).name || 'Show'
   if (e.tab === 'bshow') return (sbShow(e.show) || {}).name || 'Show'
+  if (e.tab === 'playbook' && e.pb && !e.detail) {
+    var pg = PB_PAGES && PB_PAGES.find(function (x) { return x.id === e.pb })
+    return pg ? PB.bare(pg.title) : 'Playbook'
+  }
   if (e.detail) {
     var p = SNAP && SNAP.projects.find(function (x) { return x.id === e.detail })
     return (p && p.client) || 'Project'
@@ -7057,6 +7075,7 @@ function goBack() {
     TAB = e.tab
     if (e.tab === 'show') { SHOW_ID = e.show; SHOW_EDIT = false; SHOW_DRAFT = null }
     if (e.tab === 'bshow') { SB_SHOW_ID = e.show; SB_EDIT = false; SB_DRAFT = null }
+    if (e.tab === 'playbook' && !e.detail) { PB_OPEN = e.pb || ''; PB_QUERY = ''; pbRemember() }
     if (e.detail) { if (e.ptab) PTAB = e.ptab; renderDetail(e.detail) }
     else render()
   } finally { NAV_RESTORING = false }
@@ -7620,7 +7639,9 @@ var STAT_SOURCE_KEYWORDS = [
   [/magician|jack kelly|kevin|evan driggs|gary goodman|steve vaught|wayne haarhaus/, 'Referral'],
 ]
 var EVENT_TYPES = ['Wedding', 'Corporate', 'Private Event', 'Bachelor(ette) Party', 'Other']
-var EVENT_TYPE_COLOR = { Wedding: '#2563eb', Corporate: '#15803d', 'Private Event': '#b7791f', 'Bachelor(ette) Party': '#64748b', Other: '#858d97' }
+// The Mac's EVENT_TYPE_ACCENT (src/pipeline.ts), light theme. Private Event is the accent blue there,
+// the same as Wedding; it was gold here until 2026-12-09.
+var EVENT_TYPE_COLOR = { Wedding: '#2563eb', Corporate: '#15803d', 'Private Event': '#2563eb', 'Bachelor(ette) Party': '#64748b', Other: '#858d97' }
 function normalizeSource(raw) {
   var s2 = String(raw || '').toLowerCase().trim()
   if (!s2) return 'Other'
@@ -7963,8 +7984,8 @@ function webGuide(v) {
   WEB_QUICK.forEach(function (q) { qk.appendChild(el('<div class="quick"><span>' + esc(q[0]) + '</span><b>' + esc(q[1]) + '</b></div>')) })
   v.appendChild(qk)
   WEB_TOOLS.forEach(function (t) {
-    var c = el('<div class="fin-card"><div class="tool-top"><div><div class="fin-cap" style="margin:0;color:#b7791f">' + esc(t.tag) + '</div><div class="pb-h">' + esc(t.name) + '</div></div><button class="btn-ghost">Open ↗</button></div>' +
-      '<p class="pb-blurb">' + esc(t.blurb) + '</p>' + webBadge(t.account, true) + '<div class="fin-l" style="margin:12px 0 6px">What to look at</div></div>')
+    var c = el('<div class="fin-card"><div class="tool-top"><div><div class="fin-cap" style="margin:0;color:#b7791f">' + esc(t.tag) + '</div><div class="card-h">' + esc(t.name) + '</div></div><button class="btn-ghost">Open ↗</button></div>' +
+      '<p class="card-blurb">' + esc(t.blurb) + '</p>' + webBadge(t.account, true) + '<div class="fin-l" style="margin:12px 0 6px">What to look at</div></div>')
     c.querySelector('button').addEventListener('click', function () { window.open(t.url, '_blank') })
     t.looks.forEach(function (l) { c.appendChild(el('<div class="look"><span>' + esc(l[0]) + '</span><i>' + esc(l[1]) + '</i></div>')) })
     if (t.note) c.appendChild(el('<p class="tool-note">' + esc(t.note) + '</p>'))
@@ -8016,7 +8037,7 @@ function settingsFields(v) {
     custom: (SET_CFG.customFields || []).map(function (f) { return { id: f.id, label: f.label } }), newLabel: '',
   }
   var d = SET_DRAFT
-  var card = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Event detail fields</div><p class="fin-h" style="margin-bottom:10px">Rename, hide, delete, or add fields. Affects every project\'s Event details, here and on the Mac.</p></div>')
+  var card = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Event detail fields</div><p class="fin-h" style="margin-bottom:10px">Rename, hide, delete, or add fields. Affects every project\'s Event details, here and on the Mac.</p></div>')
   EVENT_FIELD_DEFS.filter(function (f) { return d.deleted.indexOf(f[0]) < 0 }).forEach(function (f) {
     var shown = d.hidden.indexOf(f[0]) < 0
     var row = el('<div class="setf"><input class="field-input" placeholder="' + esc(f[1]) + '"><button class="setf-b' + (shown ? ' on' : '') + '">' + (shown ? 'Shown' : 'Hidden') + '</button>' +
@@ -8073,7 +8094,7 @@ function settingsHighlighting(v) {
   var opts = [['inquiry', 'Inquiry'], ['postcall', 'Post Call'], ['booked', 'Booked'], ['postshow', 'Post Show'], ['none', 'No highlight']]
   var def = function (u) { return u.role === 'first' ? 'inquiry' : u.role === 'booked' ? 'booked' : u.role === 'postshow' ? 'postshow' : 'postcall' }
   if (!SET_DRAFT) SET_DRAFT = Object.assign({}, SET_CFG.sectionHighlights || {})
-  var card = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Project page highlighting</div><p class="fin-h" style="margin-bottom:10px">Which part of a project page lights up while the project sits in each pipeline category.</p></div>')
+  var card = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Project page highlighting</div><p class="fin-h" style="margin-bottom:10px">Which part of a project page lights up while the project sits in each pipeline category.</p></div>')
   ;(SNAP.structure.umbrellas || []).forEach(function (u) {
     var r = el('<div class="setf"><span class="wq">' + esc(u.label) + '</span><select class="field-input" style="max-width:150px"></select></div>')
     var sel = r.querySelector('select')
@@ -8090,7 +8111,7 @@ function settingsHighlighting(v) {
 function settingsEmail(v) {
   if (!SET_DRAFT) SET_DRAFT = { enabled: !!SET_CFG.signatureEnabled, html: String(SET_CFG.signatureHtml || '') }
   var d = SET_DRAFT
-  var card = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Email signature</div><p class="fin-h" style="margin-bottom:10px">Added to the bottom of the emails you send from the CRM, on the phone and on the Mac.</p>' +
+  var card = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Email signature</div><p class="fin-h" style="margin-bottom:10px">Added to the bottom of the emails you send from the CRM, on the phone and on the Mac.</p>' +
     '<label class="fin-check" style="color:var(--parchment);margin-bottom:10px"><input type="checkbox"> Append my signature</label>' +
     '<div class="sig-tools"><button data-c="bold"><b>B</b></button><button data-c="italic"><i>I</i></button><button data-c="underline"><u>U</u></button><button data-c="link">Link</button></div>' +
     '<div class="sig-edit" contenteditable="true"></div></div>')
@@ -8133,11 +8154,11 @@ function settingsCalendar(v) {
   var st = SET_ALERT_STATE || {}
   var s2 = SET_ALERTS
   var cals = Object.keys(st.calendar_ids || {})
-  var conn = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Google Calendar</div><p class="fin-h">The CRM puts your gigs on the Gigs calendar and timed tasks on Work. That sync runs from the Mac; the calendars the cloud can see are below.</p></div>')
+  var conn = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Google Calendar</div><p class="fin-h">The CRM puts your gigs on the Gigs calendar and timed tasks on Work. That sync runs from the Mac; the calendars the cloud can see are below.</p></div>')
   ;['Work', 'Gigs'].forEach(function (n) { conn.appendChild(el('<div class="setf"><span class="wq">' + n + '</span><span style="color:' + (cals.indexOf(n) >= 0 ? 'var(--green)' : 'var(--brass-bright)') + ';font-weight:600;font-size:12px">' + (cals.indexOf(n) >= 0 ? '✓ Found' : 'Not seen yet') + '</span></div>')) })
   v.appendChild(conn)
 
-  var card = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Calendar alerts</div><p class="fin-h">Your phone gets a heads-up about your Google Calendar. This runs in the cloud every minute, so your laptop can be shut.</p></div>')
+  var card = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Calendar alerts</div><p class="fin-h">Your phone gets a heads-up about your Google Calendar. This runs in the cloud every minute, so your laptop can be shut.</p></div>')
   var parts = []
   var lastRun = Date.parse(st.last_run_at || '')
   var stalled = isFinite(lastRun) && Date.now() - lastRun > 5 * 60000
@@ -8216,7 +8237,7 @@ function settingsCalendar(v) {
 }
 function settingsNotifications(v) {
   var on = localStorage.getItem('mcrm_push') === '1'
-  var card = el('<div class="fin-card"><div class="pb-h" style="font-size:17px">Notifications on this ' + (isNativeApp() ? 'phone' : 'device') + '</div>' +
+  var card = el('<div class="fin-card"><div class="card-h" style="font-size:17px">Notifications on this ' + (isNativeApp() ? 'phone' : 'device') + '</div>' +
     '<p class="fin-h">New inquiries, task reminders, proposal views and calendar alerts arrive here as notifications.</p>' +
     '<div class="setf" style="margin-top:10px"><span class="wq">Status</span><b style="color:' + (on ? 'var(--green)' : 'var(--brass-bright)') + '">' + (on ? 'On' : 'Not turned on here yet') + '</b></div></div>')
   var b = el('<button class="btn-gold" style="width:100%;margin-top:12px">' + (on ? 'Re-register this device' : 'Turn on notifications') + '</button>')
@@ -8230,7 +8251,7 @@ function settingsNotifications(v) {
 // they use is read-only, but it does show task titles and client names, so it can be revoked here.
 function settingsWidgets() {
   var wb = widgetBridge()
-  var card = el('<div class="fin-card" style="margin-top:14px"><div class="pb-h" style="font-size:17px">Home-screen widgets</div>' +
+  var card = el('<div class="fin-card" style="margin-top:14px"><div class="card-h" style="font-size:17px">Home-screen widgets</div>' +
     '<p class="fin-h">Tasks, gigs in the next 7 days, and unread client email. To add one, press and hold your home screen, tap Edit, then Add Widget, and choose Bloom CRM.</p>' +
     '<div class="setf" style="margin-top:10px"><span class="wq">Status</span><b class="wstat">Checking…</b></div></div>')
   var stat = card.querySelector('.wstat')
@@ -8538,6 +8559,10 @@ function moveToStage(p, stage, after) {
       p.stageId = stage.id
       if (after) after()
       renderDetail(p.id, true)
+      // Moving into a Booked stage makes the database add the rider, day-of, and thank-you tasks
+      // (2026-12-08). The Mac fetches them straight away (crm-data-plugin.mjs, /api/stage); do the
+      // same here rather than wait for the 30-second refresh, which also waits while a sheet is open.
+      if (booked[stage.id]) doBackgroundReload()
     }).catch(function () {})
   }
   if (!booked[stage.id]) return doMove()
@@ -8685,131 +8710,93 @@ function tagEditor(c) {
   return wrap
 }
 
-// ---------- the Playbook (Library) ----------
+// ---------- the Playbook ----------
 //
-// ⚠️ A MIRROR OF src/components/PlaybookPage.tsx ON THE MAC. Same words, same order, same three
-// timelines, ported 2026-10-23 when Michael asked for the phone to have everything the Mac has. When
-// the Mac page changes, change this too. It is a reading surface, not a workflow: no buttons, no
-// writes. The source and authority notes live in the Mac file.
-var PB_ACTOR = { You: '#2563eb', Them: '#64748b', Automatic: '#0e7490' }
-var PB_BOOKED = [
-  { when: 'Day 0', action: { title: 'They fill in the form', by: 'Them', detail: 'The thank-you page they land on IS the calendar.' },
-    email: { title: 'Thanks for reaching out', by: 'Automatic', detail: 'Fires off the form, but from YOUR address and written as though you typed it. What happens next, how to grab a slot, promo video and reviews.' } },
-  { when: 'Day 0, minutes later', action: { title: 'They book a slot', by: 'Them', detail: 'Only the next three days are offered.' },
-    email: { title: 'Booking confirmation', by: 'Automatic', seenAs: 'Calendar', detail: 'This is the calendar invite itself, set up in TidyCal (2026-10-15): who it is with, the date and time, the number you call, the promo video link, and a reschedule link. Written about you, not from you.' } },
-  { when: '24 hours before', email: { title: 'Call reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'TidyCal sends ONE message for both reminders: the date and time, the number you call, the promo video, and the reviews.' } },
-  { when: '1 hour before', email: { title: 'Call reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'The same message as the day before.' } },
-  { when: 'The call', action: { title: 'Sales call', by: 'You', detail: 'Book the follow-up before you hang up, on your hidden Follow-Up Call page in TidyCal (Booking types, then the open-in-new-tab icon), with their name and email. Get the name of the person they run it by.' } },
-  { when: 'Within the hour', email: { title: 'The proposal page', by: 'You', detail: 'The event as discussed, the price you quoted, videos, reviews, the case study, and the follow-up date restated.' } },
-  { when: '48 hours before the follow-up', email: { title: 'The testimonial bump', by: 'You', detail: 'One review that matches their event. Name the person they run it by, and restate the follow-up time at the close.' } },
-  { when: '24 hours before', email: { title: 'Follow-up reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'Same flavour, for the Follow-Up Call: the date and time, a reply-with-questions line, and the reviews.' } },
-  { when: '1 hour before', email: { title: 'Follow-up reminder', by: 'Automatic', seenAs: 'Calendar', detail: 'The same message as the day before.' } },
-  { when: 'The follow-up', action: { title: 'Follow-up call', by: 'You', detail: 'If they already said yes, keep it and run it as onboarding.' } },
-]
-var PB_NOT_BOOKED = [
-  { when: 'Day 0', action: { title: 'Call, twice in a row', by: 'You', detail: 'Two calls back to back signals a real person rather than a scam.' },
-    email: { title: 'Sorry you did not book a call', by: 'You', detail: 'A link straight back to the calendar.' } },
-  { when: 'Day 1', action: { title: 'Call, voicemail, text', by: 'You', detail: 'Name the next attempt out loud: "I will try again tomorrow at this time."' },
-    email: { title: 'People always ask about reviews', by: 'You', detail: 'A link to the reviews, and the calendar again.' } },
-  { when: 'Day 2', action: { title: 'Call', by: 'You' }, email: { title: 'Reply and I will send you a link', by: 'You', detail: 'Short, and expecting a reply.' } },
-  { when: 'Day 3', action: { title: 'Call', by: 'You' }, email: { title: 'The breakup', by: 'You', detail: 'Then the no or maybe pile.' } },
-]
-var PB_GONE_QUIET = [
-  { when: '48 hours after', email: { title: 'A, B, C, D, E', by: 'You', detail: 'Reply with one letter. Customise the joke option to their actual event.' } },
-  { when: 'Next day', email: { title: 'Who You Gonna Call?', by: 'You', detail: 'The Ghostbusters gag. This one pulls the most replies.' } },
-  { when: 'Next day', email: { title: 'You Made A Great Call', by: 'You', detail: 'Written as their future self, after the event.' } },
-  { when: 'Next day', email: { title: 'Is Everything Okay?', by: 'You', detail: '"I am starting to get worried. Were you eaten by a shark?" That is the whole body.' } },
-  { when: 'Next day', email: { title: 'You Win', by: 'You', detail: '"You are the all-time champion of hide and seek."' } },
-  { when: 'Next day', email: { title: 'It is Not You, It is Me', by: 'You', detail: 'The breakup. One more week, then archive.' } },
-]
-function pbPill(by) {
-  return '<span class="pb-pill" style="color:' + PB_ACTOR[by] + ';border-color:color-mix(in oklab,' + PB_ACTOR[by] + ' 40%, var(--line))">' + esc(by) + '</span>'
-}
-function pbTimeline(moments) {
-  var track = el('<div class="pb-track"></div>')
-  moments.forEach(function (m) {
-    var col = el('<div class="pb-col"></div>')
-    var above = el('<div class="pb-above"></div>')
-    if (m.action) above.appendChild(el('<div class="pb-blk"><div class="pb-bh"><b>' + esc(m.action.title) + '</b>' + pbPill(m.action.by) + '</div>' + (m.action.detail ? '<p>' + esc(m.action.detail) + '</p>' : '') + '</div>'))
-    col.appendChild(above)
-    var dot = m.email ? PB_ACTOR[m.email.by] : m.action ? PB_ACTOR[m.action.by] : 'var(--line-strong)'
-    col.appendChild(el('<div class="pb-rail"><span class="pb-dot" style="background:' + dot + '"></span><span class="pb-when">' + esc(m.when) + '</span></div>'))
-    var below = el('<div class="pb-below"></div>')
-    if (m.email) below.appendChild(el('<div class="pb-blk' + (m.email.seenAs === 'Calendar' ? ' pb-cal' : '') + '"><div class="pb-bh"><b>' + esc(m.email.title) + '</b>' + pbPill(m.email.by) + '</div>' +
-      (m.email.detail ? '<p>' + esc(m.email.detail) + '</p>' : '') + (m.email.seenAs === 'Calendar' ? '<p class="pb-calnote">They see this as calendar mail</p>' : '') + '</div>'))
-    col.appendChild(below)
-    track.appendChild(col)
+// Rebuilt 2026-12-09 to match the Mac's page (src/components/PlaybookPage.tsx). The old phone page
+// was a hand-copied October version; this one reads the same pages the Mac does. The text is the
+// markdown files in `Business/Playbook pages/`; the Mac copies them to Supabase (`playbook_pages`,
+// crm-playbook.mjs) and this reads that copy (loadPlaybookPages). playbook-core.js, shared with the
+// Mac, turns each file into blocks, finds pages by name, and searches, so the two apps cannot
+// disagree about what a page says. Editing a page means editing its markdown file; nothing here.
+//
+// The same three views as the Mac: the front page (Big projects in full, then the contents), any
+// page (trail, title, summary, "On this page", the text, the pages inside it, Sources, previous and
+// next), and search. Reference, not a workflow: nothing here writes anything. Each page opened is a
+// place for the Back button (PB_OPEN is part of the location; see sameLoc and noteLoc).
+var PB_PAGES = null // prepared pages, in number order
+var PB_OPEN = ''    // '' is the front page, else a page id (the file name without .md)
+try { PB_OPEN = localStorage.getItem('crm-playbook-open') || '' } catch (e) { /* private mode */ }
+var PB_QUERY = ''
+var PB_ERR = ''
+var PB_LOADING = false
+var PB_CHECKED_AT = 0
+var PB_HEADING = '' // a section to scroll to once the page is drawn
+function pbSet(raw) { PB_PAGES = raw.slice().sort(PB.byNumber).map(PB.preparePage) }
+function pbRemember() { try { localStorage.setItem('crm-playbook-open', PB_OPEN) } catch (e) { /* private mode */ } }
+// Checks for new or edited pages at most every two minutes while the Playbook is open. Costs a few
+// kilobytes unless something changed (loadPlaybookPages).
+function pbLoad() {
+  if (PB_LOADING) return
+  PB_LOADING = true
+  loadPlaybookPages().then(function (r) {
+    PB_LOADING = false; PB_ERR = ''; PB_CHECKED_AT = Date.now()
+    if (!r.changed && PB_PAGES) return
+    pbSet(r.pages)
+    if (TAB === 'playbook' && !DETAIL_ID && !isEditingActive()) renderPlaybook()
+  }).catch(function (e) {
+    PB_LOADING = false; PB_CHECKED_AT = Date.now()
+    PB_ERR = String((e && e.message) || e || 'Could not load the Playbook.')
+    if (!PB_PAGES && TAB === 'playbook' && !DETAIL_ID) renderPlaybook()
   })
-  var wrap = el('<div class="pb-scroll"></div>'); wrap.appendChild(track)
-  return wrap
 }
-function pbSection(title, blurb) {
-  var sec = el('<section class="pb-card"><h3 class="pb-h">' + esc(title) + '</h3>' + (blurb ? '<p class="pb-blurb">' + esc(blurb) + '</p>' : '') + '</section>')
-  return sec
+function pbScrollTo(heading) {
+  var t = document.getElementById('pb-' + PB.slug(heading))
+  if (t) t.scrollIntoView({ block: 'start', behavior: 'smooth' })
 }
-function pbGrid(items) {
-  var g = el('<div class="pb-grid"></div>')
-  items.forEach(function (it) { g.appendChild(el('<div class="pb-tile"><b>' + esc(it[0]) + '</b><p>' + esc(it[1]) + '</p></div>')) })
-  return g
+// Opens a page ('' is the front page), or with no page and a heading, a section of the page already open.
+function pbGo(pageId, heading) {
+  if (!pageId && heading) { pbScrollTo(heading); return }
+  PB_QUERY = ''
+  PB_OPEN = pageId
+  PB_HEADING = heading || ''
+  pbRemember()
+  render()
+  if (!heading) window.scrollTo(0, 0)
 }
 function renderPlaybook() {
   var v = $('#view'); v.innerHTML = ''
-  var first = el('<section class="pb-card"><h2 class="pb-h pb-h1">Your business is a doctor\'s office</h2>' +
-    '<p class="pb-blurb">That one idea is underneath the whole process. Nobody rings a doctor to say they are thinking about coming in about their foot. They book an appointment.</p>' +
-    '<p class="pb-quote">"If it\'s not an official business, it\'s just some guy that does magic tricks, then I feel weird for pestering you, and I also feel weird for dropping you. But now both make sense. It\'s an official thing. Let me even annoy you because this is a business, and I want to know the answer. Or if you\'re not going to answer, okay, great. You\'re not a real client. I\'m dropping you."</p>' +
-    '<p class="pb-src">Your own words, on Jonah\'s visit, 2026-09-03.</p></section>')
-  v.appendChild(first)
-
-  var bam = pbSection('BAM FAM, in one line', 'Book A Meeting From A Meeting. You never leave a call without the next one in the calendar, and you book it every single time, not just when the deal feels shaky.')
-  bam.appendChild(pbGrid([
-    ['Say it as a walkthrough, not a check-in', '"Let me put it all together in a proposal, and in three days let\'s go through it together. If there are any other decision makers, I would love to be there with them." The follow-up is a walkthrough of a document that does not exist yet, which is why it never feels like pestering.'],
-    ['Never ask a yes/no question', '"So that you don\'t have to follow up with me endlessly, let\'s schedule a call after you\'ve spoken with them. Is this a chat later tonight kind of thing, or a later this week kind of thing?" Always A or B. Ask yes or no and you get a no.'],
-    ['Book it close', 'Two or three days out, never two weeks. A tight gap is what keeps the number of follow-up emails down, which is the opposite of how it feels.'],
-  ]))
-  bam.appendChild(el('<p class="pb-src" style="margin-top:12px">It works even when the call never happens. Around thirty percent do not, and almost all of those people send an answer before cancelling. The date is a goalpost, not a meeting.</p>'))
-  v.appendChild(bam)
-
-  var booked = pbSection('The timeline, when they book', 'Ten moments from form fill to the follow-up call. Eight emails go out. Three read as coming from you and five read as calendar mail, and once this is set up you only send two of the eight by hand. Scroll sideways.')
-  booked.appendChild(el('<div class="pb-legend">' +
-    '<span><i style="background:' + PB_ACTOR.You + '"></i>You send it or you do it</span>' +
-    '<span><i style="background:' + PB_ACTOR.Automatic + '"></i>The scheduler sends it</span>' +
-    '<span><i style="background:' + PB_ACTOR.Them + '"></i>They do it</span>' +
-    '<span class="pb-legend-note">Above the line, what happens. Below the line, the email that goes out.</span>' +
-    '<span><i class="pb-legend-cal"></i>Blue means the client reads it as coming from the calendar, not from you</span></div>'))
-  booked.appendChild(pbTimeline(PB_BOOKED))
-  v.appendChild(booked)
-
-  var nb = pbSection('When they do not book a slot', 'This used to be the default path. Once the calendar is on the thank-you page it becomes the exception, and it is a phone sequence with an email attached to each call. Every one of these emails links back to the same calendar page.')
-  nb.appendChild(pbTimeline(PB_NOT_BOOKED))
-  v.appendChild(nb)
-
-  var gq = pbSection('When they go quiet after the call', 'One a day, in this order. The copy for all five Ghostbusters is already written, in Library/reference/ghostbuster-emails.txt. Two buckets only: valuable, or funny. A follow-up that is neither does not get sent.')
-  gq.appendChild(pbTimeline(PB_GONE_QUIET))
-  v.appendChild(gq)
-
-  var rules = pbSection('Rules that apply to every email in the run')
-  rules.appendChild(pbGrid([
-    ['SPEAR', 'Short, personal, and expecting a reply. That last part is how you get answers rather than reads.'],
-    ['The signature', 'The promo video and the reviews go in every single email. Jonah calls it a signature for a reason.'],
-    ['Never naggy', '"Do you have any questions?" is dead. If they had questions they would have asked them. Send something useful or something funny.'],
-    ['No fake scarcity', 'Only say the date is filling up if it actually is. Check the calendar first.'],
-    ['Never guilt', 'Guilt has never moved anybody to action in a business setting. Not once.'],
-    ['Make the no easy', 'A fast no is worth more than a slow maybe. It gets a dead lead out of the pipeline.'],
-  ]))
-  v.appendChild(rules)
-
-  var ex = pbSection('The exceptions worth remembering')
-  ex.appendChild(pbGrid([
-    ['Weddings', 'They are booking a year and a half out and they will think about it forever. Run the same play, but get the couple together: "I would hate for you to say this is the thing you want, and then somebody else books it, because there are only so many Saturdays in December."'],
-    ['Private events should be easier than corporate', 'They are usually booking two or three weeks out and there is no committee to consult.'],
-    ['Sometimes the right call is no follow-up call at all', 'Karl Richardson, 2026-08-21: mid-decision with his wife, had asked to be pinged, and already apologising for being slow. A formal appointment would have added pressure. You left it open and set yourself a text instead. That judgement was right and the default should not override it.'],
-    ['When they refuse the follow-up call', 'Do not fight it and do not chase. Send the proposal page and let them book off it if they want to.'],
-  ]))
-  v.appendChild(ex)
-
-  v.appendChild(el('<section class="pb-card pb-foot"><p class="pb-blurb" style="margin:0">Sourced from Jonah Babins\'s visit, 3 to 5 September 2026, with mechanics from the upgraded 14 Magic Emails recording and two Win the Week calls. Where the visit disagrees with anything older, the visit wins.</p>' +
-    '<p class="pb-src" style="margin-top:8px">This is a first pass covering the general process and the email timeline. It is meant to grow when the BAM FAM recordings land. The long-form versions live in sales.md and proposal-playbook.md.</p></section>'))
+  if (!PB_PAGES) { var cached = cachedPlaybookPages(); if (cached) pbSet(cached.pages) }
+  if (!PB_PAGES || Date.now() - PB_CHECKED_AT > 120000) pbLoad()
+  if (!PB_PAGES) {
+    v.appendChild(el('<div class="empty">' + (PB_ERR ? 'Could not load the Playbook.<br>' + esc(PB_ERR) : 'Loading the Playbook…') + '</div>'))
+    return
+  }
+  if (!PB_PAGES.length) {
+    v.appendChild(el('<div class="empty">The Playbook has no pages yet. They arrive here once Bloom CRM has been open on the Mac.</div>'))
+    return
+  }
+  var box = el('<div class="pb-search"><input class="search" type="search" placeholder="Search the Playbook" aria-label="Search the Playbook" autocapitalize="off" autocorrect="off"></div>')
+  var inp = box.querySelector('input'); inp.value = PB_QUERY
+  v.appendChild(box)
+  var out = el('<div class="pb-doc"></div>')
+  v.appendChild(out)
+  var paint = function () {
+    if (PB_QUERY.trim()) { out.innerHTML = '<section class="pb-card">' + PB.resultsHtml(PB_PAGES, PB_QUERY) + '</section>'; return }
+    var page = PB_OPEN ? PB_PAGES.find(function (p) { return p.id === PB_OPEN }) : null
+    if (PB_OPEN && !page) { PB_OPEN = ''; pbRemember() } // a page since renamed or removed
+    out.innerHTML = page ? '<article class="pb-card pb-page">' + PB.pageHtml(PB_PAGES, page) + '</article>' : PB.frontHtml(PB_PAGES)
+  }
+  inp.addEventListener('input', function () { PB_QUERY = inp.value; paint() })
+  out.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-page]')
+    if (!b || !out.contains(b)) return
+    e.preventDefault()
+    pbGo(b.getAttribute('data-page') || '', b.getAttribute('data-heading') || '')
+  })
+  paint()
+  if (PB_HEADING) { var h = PB_HEADING; PB_HEADING = ''; setTimeout(function () { pbScrollTo(h) }, 0) }
 }
+
 
 // ---------- Contacts ----------
 function phoneMatch(c, f) {

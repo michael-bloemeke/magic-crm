@@ -5,7 +5,7 @@ const SD = fileURLToPath(new URL('.', import.meta.url))
 process.argv[2] = SD + 'app.built.mjs'
 await import('./harness.mjs')
 const { __app } = await import('./app.built.mjs')
-const { CALLS, FIXTURE_THREADS, SB_DOCS, sbFixtureReset, DAILY, GIGSUM } = await import('./stub.mjs')
+const { CALLS, FIXTURE_THREADS, SB_DOCS, sbFixtureReset, DAILY, GIGSUM, PLAYBOOK } = await import('./stub.mjs')
 const CORE = await import('../showbuilder-core.js')
 
 let fails = 0
@@ -1360,6 +1360,132 @@ console.log('\n== booking a TidyCal call from the phone ==')
   document.querySelectorAll('.sheet').forEach((x) => x.remove())
   SNAP.projects = saved
   __app.setTab('pipeline'); __app.renderPipeline(); await settle()
+}
+
+console.log('\n== the Playbook reads the real pages (2026-12-09) ==')
+{
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  PLAYBOOK.fails = false
+  PLAYBOOK.pages = [
+    { id: '00 Big projects', num: '00', parentNum: '', title: 'Big projects', summary: 'The larger things, in order.', updated: '2026-12-09', body: '1. **The doctor\'s office form.** Build it first.\n2. A second project.\n\n## Sources\n\n1. Michael, December 9.' },
+    { id: '04 The sales call', num: '04', parentNum: '', title: '04 The sales call', summary: 'How a call runs.', updated: '', body: 'Intro text with a [[04.1 The call step by step|link to the steps]].\n\n## Before the call\n\nRead the form.\n\n## During\n\n> [!quote] Jonah, September 3\n> Book a meeting from a meeting.\n\n## After\n\n| Step | Who |\n|---|---|\n| Proposal | You |\n\n## Sources\n\n1. The 09-03 recording.' },
+    { id: '04.1 The call step by step', num: '04.1', parentNum: '04', title: '04.1 The call step by step', summary: 'Each step.', updated: '', body: 'Step one is to listen.\n\n> [!open] Does the call still run long?\n> Ask Michael.' },
+    { id: '05 After the call', num: '05', parentNum: '', title: '05 After the call', summary: '', updated: '', body: 'Send the proposal page.' },
+  ]
+  try { window.localStorage.removeItem('crm-playbook-open') } catch (e) { /* jsdom */ }
+  CALLS.length = 0
+  __app.navigate('playbook'); await settle(); await settle()
+  const pbText = () => document.querySelector('#view').textContent
+  ok(CALLS.some((c) => c.name === 'loadPlaybookPages'), 'opening the Playbook reads the copied pages')
+  ok(pbText().includes('Big projects') && pbText().includes('The doctor\'s office form.'), 'the front page shows Big projects in full')
+  ok(!pbText().includes('Michael, December 9.'), 'without its Sources footnotes')
+  ok(!pbText().includes('Your business is a doctor\'s office') && !document.querySelector('#view .pb-track'), 'the old hand-copied October page is gone')
+  const heads = [...document.querySelectorAll('#view .pb-h2')].map((h) => h.textContent)
+  ok(heads.includes('Contents'), 'then the Contents', heads.join('|'))
+  const rows = [...document.querySelectorAll('#view .pb-chap > .pb-row .pb-row-t')].map((r) => r.textContent)
+  ok(rows.join('|') === '04 The sales call|05 After the call', 'one row per chapter, in number order, without page 00', rows.join('|'))
+  ok([...document.querySelectorAll('#view .pb-chap-kids .pb-link')].map((b) => b.textContent).join('|') === '04.1 The call step by step', 'with its pages listed underneath')
+  document.querySelector('#view .pb-chap > .pb-row').dispatchEvent(new window.MouseEvent('click', { bubbles: true })); await settle()
+  ok(__app.getPbOpen() === '04 The sales call' && document.querySelector('#view .pb-title').textContent === 'The sales call', 'tapping a chapter opens it, titled without its number')
+  ok(document.querySelector('#view .pb-trail').textContent.includes('Playbook'), 'with a trail back to the front page')
+  ok([...document.querySelectorAll('#view .pb-toc li')].map((l) => l.textContent).join('|') === 'Before the call|During|After', '"On this page" lists its sections, not Sources')
+  ok(!!document.querySelector('#view .pb-quote figcaption') && document.querySelector('#view .pb-quote').textContent.includes('Book a meeting from a meeting.'), 'a quote callout shows the words and who said them')
+  ok(!!document.querySelector('#view .pb-table table'), 'tables are drawn')
+  ok(!!document.querySelector('#view .pb-sources') && document.querySelector('#view .pb-sources').textContent.includes('The 09-03 recording.'), 'Sources are drawn as the footer')
+  ok([...document.querySelectorAll('#view .pb-kids .pb-row-t')].map((r) => r.textContent).join('|') === '04.1 The call step by step', 'the pages inside the chapter are listed')
+  ok(document.querySelector('#view .pb-pn .pb-next') && document.querySelector('#view .pb-pn .pb-next').textContent.includes('The call step by step'), 'Next goes to the following page in reading order')
+  const inner = [...document.querySelectorAll('#view .pb-body .pb-link')].find((b) => b.textContent === 'link to the steps')
+  ok(!!inner, 'a [[link]] to another page is a tappable link')
+  inner.dispatchEvent(new window.MouseEvent('click', { bubbles: true })); await settle()
+  ok(__app.getPbOpen() === '04.1 The call step by step' && !!document.querySelector('#view .pb-open'), 'it opens that page, with its open-question callout')
+  ok(document.querySelector('#back-label').textContent === 'The sales call', 'Back names the page he came from')
+  __app.goBack(); await settle()
+  ok(__app.getPbOpen() === '04 The sales call' && __app.getTab() === 'playbook', 'and Back returns to it')
+  const sb = document.querySelector('#view .pb-search input')
+  sb.value = 'listen'; sb.dispatchEvent(new window.Event('input')); await settle()
+  ok(document.querySelector('#view .pb-count').textContent === '1 page mention “listen”', 'search counts the pages that mention the words', document.querySelector('#view .pb-count').textContent)
+  ok(document.querySelector('#view .pb-row-s strong') && document.querySelector('#view .pb-row-s strong').textContent === 'listen', 'with the word in bold in the snippet')
+  sb.value = 'zebra'; sb.dispatchEvent(new window.Event('input')); await settle()
+  ok(document.querySelector('#view .pb-count').textContent === 'Nothing in the Playbook mentions “zebra”', 'and says so when nothing matches')
+  __app.pbGo('', ''); await settle()
+  ok(__app.getPbOpen() === '' && !!document.querySelector('#view .pb-chap'), 'the trail\'s Playbook link returns to the front page')
+  const faded = [...document.querySelectorAll('#view .pb-doc *')].filter((n) => /faint|muted/.test(n.getAttribute('style') || ''))
+  ok(!faded.length, 'no faded text anywhere on the Playbook')
+  // The Playbook's classes belong to the Playbook. The old page's .pb-h and .pb-blurb were borrowed by
+  // the Website page and silently lost their styles when the old page went; this keeps that from recurring.
+  const borrowed = []
+  for (const pg of ['home', 'pipeline', 'completed', 'archived', 'deleted', 'contacts', 'tasks', 'alerts', 'finance', 'inbox', 'proposals', 'calendar', 'stats', 'website', 'files', 'settings', 'shows', 'builder']) {
+    __app.navigate(pg); await settle()
+    const look = (where) => document.querySelectorAll('#view [class*="pb-"]').forEach((n) => borrowed.push(where + ': ' + n.className + ' "' + n.textContent.trim().slice(0, 40) + '"'))
+    look(pg)
+    // and every tab on the page (Settings, Finance, Website, Stats...)
+    const tabs = [...document.querySelectorAll('#view .segb')].map((b) => b.textContent)
+    for (const label of tabs) {
+      const btn = [...document.querySelectorAll('#view .segb')].find((b) => b.textContent === label)
+      if (!btn) continue
+      btn.dispatchEvent(new window.Event('click')); await settle()
+      look(pg + '/' + label)
+    }
+  }
+  ok(!borrowed.length, 'no other page uses the Playbook\'s styles', borrowed.slice(0, 5).join(' | '))
+  __app.navigate('home')
+}
+
+console.log('\n== the archive sheet works the same as on the Mac (2026-12-09) ==')
+{
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  const savedCfg = SNAP.config
+  SNAP.config = { archiveReasons: ['Went with someone else', 'Budget', 'Other'] }
+  __app.openArchiveSheet(PROJECT); await settle()
+  const sel = document.querySelector('.sheet select')
+  const archiveBtn = () => [...document.querySelectorAll('.sheet .btn-gold')].find((b) => b.textContent === 'Archive')
+  ok(sel.value === 'Went with someone else', 'the first reason is chosen to start with', sel.value)
+  ok(!archiveBtn().disabled, 'so Archive is ready at once')
+  sel.value = 'Other'; sel.dispatchEvent(new window.Event('change'))
+  ok(archiveBtn().disabled, '"Other" with no words cannot be archived')
+  const other = [...document.querySelectorAll('.sheet input.field-input')].find((i) => i.placeholder === 'Enter a reason…')
+  other.value = 'Moved the party to spring'; other.dispatchEvent(new window.Event('input'))
+  ok(!archiveBtn().disabled, 'and can once he says what happened')
+  CALLS.length = 0
+  archiveBtn().dispatchEvent(new window.Event('click')); await settle()
+  const arc = CALLS.find((c) => c.name === 'archiveProject')
+  ok(arc && arc.args[1] === 'Moved the party to spring', 'his words are the reason saved', JSON.stringify(arc && arc.args))
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  PROJECT.bucket = 'active'; PROJECT.archiveReason = ''
+  __app.openArchiveSheet(PROJECT); await settle()
+  ;[...document.querySelectorAll('.sheet .linkbtn')].find((b) => b.textContent === 'Edit list').dispatchEvent(new window.Event('click')); await settle()
+  const rows = [...document.querySelectorAll('.sheet .setf input')].map((i) => i.value)
+  ok(rows.join('|') === 'Went with someone else|Budget', '"Other" is not in the editable list', rows.join('|'))
+  ;[...document.querySelectorAll('.sheet .linkbtn')].find((b) => b.textContent === '+ Add reason').dispatchEvent(new window.Event('click')); await settle()
+  const ins = [...document.querySelectorAll('.sheet .setf input')]
+  ins[ins.length - 1].value = 'Date taken'; ins[ins.length - 1].dispatchEvent(new window.Event('input'))
+  CALLS.length = 0
+  ;[...document.querySelectorAll('.sheet .btn-gold')].find((b) => b.textContent === 'Save list').dispatchEvent(new window.Event('click')); await settle()
+  const saved = CALLS.find((c) => c.name === 'saveConfigPatch')
+  ok(saved && saved.args[0].archiveReasons.join('|') === 'Went with someone else|Budget|Date taken|Other', 'a reason added on the phone lands before "Other", which stays last', JSON.stringify(saved && saved.args))
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  SNAP.config = savedCfg
+}
+
+console.log('\n== moving into a Booked stage pulls the new tasks at once (2026-12-09) ==')
+{
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  const saved = { structure: SNAP.structure, payments: SNAP.payments, stage: PROJECT.stageId, leave: PROJECT.leaveHomeTime, back: PROJECT.backHomeTime }
+  SNAP.structure = { umbrellas: [
+    { id: 'u1', label: 'First contact', role: 'first', stages: [{ id: 'inq', name: 'Inquiry' }] },
+    { id: 'u2', label: 'Booked', role: 'booked', stages: [{ id: 'bk', name: 'Payment made' }] },
+  ] }
+  SNAP.payments = [{ id: 'pay1', projectId: PROJECT.id, amount: 1500, dateReceived: '2026-12-01', pending: false }]
+  PROJECT.leaveHomeTime = '17:00'; PROJECT.backHomeTime = '23:00'
+  CALLS.length = 0
+  __app.setTab('pipeline'); __app.moveToStage(PROJECT, { id: 'bk', name: 'Payment made' }); await settle(); await settle()
+  ok(CALLS.some((c) => c.name === 'setStage') && CALLS.some((c) => c.name === 'loadEverything'), 'after the move the phone reloads, so the three new tasks show straight away', CALLS.map((c) => c.name).join(','))
+  __app.setSnap(SNAP) // the stub reload hands back an empty snapshot; put the real one back
+  CALLS.length = 0
+  __app.moveToStage(PROJECT, { id: 'inq', name: 'Inquiry' }); await settle(); await settle()
+  ok(CALLS.some((c) => c.name === 'setStage') && !CALLS.some((c) => c.name === 'loadEverything'), 'a move anywhere else does not', CALLS.map((c) => c.name).join(','))
+  SNAP.structure = saved.structure; SNAP.payments = saved.payments; PROJECT.stageId = saved.stage; PROJECT.leaveHomeTime = saved.leave; PROJECT.backHomeTime = saved.back
+  __app.setSnap(SNAP)
 }
 
 console.log('\n' + (fails ? 'FAILURES: ' + fails : 'ALL PASS'))
