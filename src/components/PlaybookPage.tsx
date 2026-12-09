@@ -1,5 +1,17 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { blockText, parseMarkdown, slug, type Block, type Inline } from '../playbook/parse'
+import {
+  BIG,
+  HOME,
+  bare,
+  preparePage as prepare,
+  resolver,
+  searchPages,
+  slug,
+  splitSources,
+  type Block,
+  type Inline,
+  type PbPage,
+} from '../../mobile/playbook-core.js'
 
 // THE PLAYBOOK (rebuilt from scratch 2026-12-08).
 //
@@ -18,8 +30,8 @@ import { blockText, parseMarkdown, slug, type Block, type Inline } from '../play
 //   3. A contents tree on the left (wide windows) with a search box that looks through every page.
 //
 // ⚠️ THE TEXT LIVES IN `Business/Playbook pages/*.md`, NOT IN THIS FILE. The server reads that folder
-// on every request (crm-playbook.mjs, GET /api/playbook), and src/playbook/parse.ts turns each file
-// into blocks. Editing a page means editing its markdown file; nothing here changes.
+// on every request (crm-playbook.mjs, GET /api/playbook), and mobile/playbook-core.js (shared with the
+// phone, which reads the same pages from Supabase) turns each file into blocks. Editing a page means editing its markdown file; nothing here changes.
 //
 // ⚠️ It is reference, not a workflow (the 2026-10-13 rule for this page stands): no buttons that
 // change anything, no state saved anywhere except which page was open last.
@@ -32,38 +44,9 @@ import { blockText, parseMarkdown, slug, type Block, type Inline } from '../play
 // ⚠️ Every piece of rendering below is a plain FUNCTION that returns elements, called as
 // `{renderBlocks(...)}`, never a component declared inside PlaybookPage (react-inner-component-trap).
 
-type RawPage = { id: string; num: string; parentNum: string; title: string; summary: string; updated: string; body: string }
-type PbPage = RawPage & { blocks: Block[]; text: string; outline: { id: string; text: string }[] }
-
 const LAST_KEY = 'crm:playbook-page'
-const HOME = ''
-const BIG = '00'
 
 const anchorId = (id: string) => `pb-${id}`
-
-function prepare(raw: RawPage): PbPage {
-  const blocks = parseMarkdown(raw.body)
-  const outline = blocks
-    .filter((b): b is Extract<Block, { t: 'heading' }> => b.t === 'heading' && b.level === 2 && b.text.toLowerCase() !== 'sources')
-    .map((b) => ({ id: b.id, text: b.text }))
-  return { ...raw, blocks, outline, text: [raw.title, raw.summary, ...blocks.map(blockText)].join(' \n ') }
-}
-
-// "04 The sales call" -> "The sales call". The number stays in the contents, where it helps; in a
-// title or a link it is noise.
-const bare = (title: string) => title.replace(/^\d+(\.\d+)*\s+/, '')
-
-// A link may name a page by its full file name ("04.1 The call step by step"), by its title without
-// the number, or by either in a different case.
-function resolver(pages: PbPage[]) {
-  const map = new Map<string, PbPage>()
-  for (const p of pages) {
-    map.set(p.id.toLowerCase(), p)
-    map.set(p.title.toLowerCase(), p)
-    map.set(bare(p.id).toLowerCase(), p)
-  }
-  return (name: string) => map.get(name.trim().toLowerCase()) || null
-}
 
 // ---- rendering: inline ----------------------------------------------------------------------------
 
@@ -232,32 +215,6 @@ function renderBlocks(blocks: Block[], ctx: Ctx, small = false): ReactNode[] {
         return <hr key={i} className="my-8 border-line" />
     }
   })
-}
-
-// The "Sources" section closes every page. It is drawn smaller, under a rule, so it reads as the
-// footnotes it is. Smaller, not lighter.
-function splitSources(blocks: Block[]) {
-  const at = blocks.findIndex((b) => b.t === 'heading' && b.level === 2 && b.text.toLowerCase() === 'sources')
-  return at < 0 ? { main: blocks, sources: [] as Block[] } : { main: blocks.slice(0, at), sources: blocks.slice(at + 1) }
-}
-
-// ---- search ---------------------------------------------------------------------------------------
-
-function searchPages(pages: PbPage[], query: string) {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
-  if (!words.length) return []
-  const hits: { page: PbPage; snippet: string; score: number }[] = []
-  for (const p of pages) {
-    const hay = p.text.toLowerCase()
-    if (!words.every((w) => hay.includes(w))) continue
-    const inTitle = words.filter((w) => p.title.toLowerCase().includes(w)).length
-    const flat = p.text.replace(/\s+/g, ' ')
-    const at = flat.toLowerCase().indexOf(words[0])
-    const start = Math.max(0, at - 70)
-    const snippet = at < 0 ? p.summary : (start > 0 ? '…' : '') + flat.slice(start, start + 190).trim() + (start + 190 < flat.length ? '…' : '')
-    hits.push({ page: p, snippet, score: inTitle * 10 + (hay.split(words[0]).length - 1) })
-  }
-  return hits.sort((a, b) => b.score - a.score).slice(0, 40)
 }
 
 // Draws the snippet with the searched words in bold (weight, the one emphasis allowed).

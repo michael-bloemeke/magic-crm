@@ -1561,6 +1561,36 @@ export async function requestGigSummary(projectId) {
   if (error) throw error
 }
 
+// ---- the Playbook (2026-12-09) ----
+// The pages are markdown files on the Mac (`Business/Playbook pages/`); the Mac copies them into
+// `playbook_pages` (crm-playbook.mjs) and this reads that copy. Read only: the files are the source.
+// The whole set is about half a megabyte, so the phone keeps the last copy on the device and first
+// asks only for each page's id and when it was copied (a few kilobytes). The full pages are fetched
+// again only when that list differs from the stored one. Not part of loadEverything, so a problem
+// here can never stop the rest of the app loading.
+const PB_CACHE_KEY = 'crm-playbook-pages'
+const pbPage = (r) => ({ id: str(r.id), num: str(r.num), parentNum: str(r.parent_num), title: str(r.title), summary: str(r.summary), updated: str(r.updated), body: str(r.body) })
+export function cachedPlaybookPages() {
+  try {
+    const c = JSON.parse(localStorage.getItem(PB_CACHE_KEY) || 'null')
+    return c && Array.isArray(c.pages) ? c : null
+  } catch (_) {
+    return null
+  }
+}
+export async function loadPlaybookPages() {
+  const { data: stamps, error: e1 } = await sb.from('playbook_pages').select('id,synced_at').order('id')
+  if (e1) throw e1
+  const sig = (stamps || []).map((r) => r.id + '@' + r.synced_at).join('|')
+  const cached = cachedPlaybookPages()
+  if (cached && cached.sig === sig) return { pages: cached.pages, changed: false }
+  const { data, error } = await sb.from('playbook_pages').select('id,num,parent_num,title,summary,updated,body')
+  if (error) throw error
+  const pages = (data || []).map(pbPage)
+  try { localStorage.setItem(PB_CACHE_KEY, JSON.stringify({ sig, pages })) } catch (_) { /* full or private mode: still shown */ }
+  return { pages, changed: true }
+}
+
 // The phone's server-side half (supabase/functions/phone-api). Everything that needs a secret the
 // phone must never hold: QuickBooks, Google Calendar, calendar-alert status.
 export async function phoneApi(action, body = {}) {

@@ -11,7 +11,7 @@ import { exec } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { CRM_STORE, initStore, checkDataVersion } from './crm-store.mjs'
+import { CRM_STORE, initStore, checkDataVersion, sb } from './crm-store.mjs'
 import {
   loadAll,
   setStage,
@@ -65,7 +65,7 @@ import {
   loadTaskSchedules, addTaskSchedule, updateTaskSchedule, deleteTaskSchedule,
 } from './crm-task-schedules.mjs'
 import { loadShows, createShow, updateShow, setPacked, uncheckAll, duplicateShow, deleteShow } from './crm-shows.mjs'
-import { loadPlaybook } from './crm-playbook.mjs'
+import { loadPlaybook, watchPlaybook } from './crm-playbook.mjs'
 import { listDocs, getDoc, saveDoc, deleteDoc, audioUploadStart, audioUploadFinish, audioRename, audioPlayUrl } from './crm-showbuilder.mjs'
 import { loadCalendarAlerts, updateCalendarAlerts } from './crm-calendar-alerts.mjs'
 import { loadRecipient, saveRecipient } from './crm-recipients.mjs'
@@ -294,6 +294,9 @@ export function crmDataPlugin() {
           autoSending = false
         }
       }
+      // The Playbook pages are copied to Supabase for the phone (crm-playbook.mjs, watchPlaybook).
+      const stopPlaybook = quiet || CRM_STORE !== 'supabase' ? null : watchPlaybook(sb)
+
       const t7 = quiet ? null : setTimeout(sweepBooking, 30_000)
       const t8 = quiet ? null : setInterval(sweepBooking, 2 * 60 * 1000)
 
@@ -305,6 +308,7 @@ export function crmDataPlugin() {
         clearTimeout(t7)
         clearInterval(t8)
         if (cacheRefreshTimer) clearInterval(cacheRefreshTimer)
+        stopPlaybook?.()
       })
 
       server.middlewares.use('/api/projects', (req, res, next) => {

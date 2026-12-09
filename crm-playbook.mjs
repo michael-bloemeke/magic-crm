@@ -84,3 +84,90 @@ export function loadPlaybook() {
   pages.sort(byNumber)
   return { pages, folder: PLAYBOOK_DIR, missing: false }
 }
+
+// ---- the phone's copy (2026-12-09) ----------------------------------------------------------------
+// The phone cannot read this Mac's disk, so the pages are copied to the Supabase table
+// `playbook_pages`, which the phone reads (mobile/supabase-data.js loadPlaybookPages). The FILES stay
+// the source: this only ever makes the table match the folder, adding, changing, and removing rows.
+// Nothing is ever written back to the files.
+//
+// When it runs: once when the app starts, then whenever a file in the folder changes (watched, with
+// a short pause so a burst of saves is one sync), plus a ten-minute check in case the watch missed
+// something. Each run compares the folder with what it last sent and does nothing, with no network
+// at all, when the two match. Only the real app runs it (never a CRM_QUIET test copy).
+
+const pageRow = (p) => ({ id: p.id, num: p.num, parent_num: p.parentNum, title: p.title, summary: p.summary, updated: p.updated, body: p.body })
+const rowKey = (r) => JSON.stringify([r.num, r.parent_num, r.title, r.summary, r.updated, r.body])
+
+let sent = null // id -> rowKey, as last confirmed in Supabase
+let syncing = false
+let again = false
+
+export async function syncPlaybookToSupabase(sb) {
+  if (syncing) {
+    again = true
+    return { skipped: true }
+  }
+  syncing = true
+  try {
+    const { pages, missing } = loadPlaybook()
+    // A missing or unreadable folder must never empty the phone's copy.
+    if (missing || !pages.length) return { ok: false, reason: 'no pages on disk' }
+    const local = new Map(pages.map((p) => [p.id, pageRow(p)]))
+    if (!sent) {
+      const { data, error } = await sb().from('playbook_pages').select('id,num,parent_num,title,summary,updated,body')
+      if (error) throw new Error(error.message)
+      sent = new Map((data || []).map((r) => [r.id, rowKey(r)]))
+    }
+    const changed = [...local.values()].filter((r) => sent.get(r.id) !== rowKey(r))
+    const removed = [...sent.keys()].filter((id) => !local.has(id))
+    if (!changed.length && !removed.length) return { ok: true, changed: 0, removed: 0 }
+    const now = new Date().toISOString()
+    for (let i = 0; i < changed.length; i += 20) {
+      const batch = changed.slice(i, i + 20).map((r) => ({ ...r, synced_at: now }))
+      const { error } = await sb().from('playbook_pages').upsert(batch, { onConflict: 'id' })
+      if (error) throw new Error(error.message)
+      for (const r of batch) sent.set(r.id, rowKey(r))
+    }
+    if (removed.length) {
+      const { error } = await sb().from('playbook_pages').delete().in('id', removed)
+      if (error) throw new Error(error.message)
+      for (const id of removed) sent.delete(id)
+    }
+    return { ok: true, changed: changed.length, removed: removed.length }
+  } catch (e) {
+    sent = null // re-read the table next time rather than trust a half-finished run
+    throw e
+  } finally {
+    syncing = false
+    if (again) {
+      again = false
+      setTimeout(() => void syncPlaybookToSupabase(sb).catch(() => {}), 1000)
+    }
+  }
+}
+
+// Starts the watcher and the ten-minute check. Returns a function that stops both.
+export function watchPlaybook(sb, log = console) {
+  const run = (why) =>
+    syncPlaybookToSupabase(sb)
+      .then((r) => { if (r?.changed || r?.removed) log.log(`[playbook] phone copy updated (${why}): ${r.changed} changed, ${r.removed} removed`) })
+      .catch((e) => log.error('[playbook] could not update the phone copy:', e?.message || e))
+  let timer = null
+  const soon = () => { clearTimeout(timer); timer = setTimeout(() => run('a page changed'), 2000) }
+  let watcher = null
+  try {
+    watcher = fs.watch(PLAYBOOK_DIR, soon)
+    watcher.on('error', () => {})
+  } catch {
+    /* folder missing: the ten-minute check still runs */
+  }
+  const first = setTimeout(() => run('app start'), 25_000)
+  const every = setInterval(() => run('ten-minute check'), 10 * 60 * 1000)
+  return () => {
+    clearTimeout(timer)
+    clearTimeout(first)
+    clearInterval(every)
+    watcher?.close()
+  }
+}
