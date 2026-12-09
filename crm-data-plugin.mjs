@@ -65,7 +65,6 @@ import {
   loadTaskSchedules, addTaskSchedule, updateTaskSchedule, deleteTaskSchedule,
 } from './crm-task-schedules.mjs'
 import { loadShows, createShow, updateShow, setPacked, uncheckAll, duplicateShow, deleteShow } from './crm-shows.mjs'
-import { loadHomeList, addHomeListItem, deleteHomeListItem, renameHomeListItem, saveHomeListLayout } from './crm-home-list.mjs'
 import { loadPlaybook } from './crm-playbook.mjs'
 import { listDocs, getDoc, saveDoc, deleteDoc, audioUploadStart, audioUploadFinish, audioRename, audioPlayUrl } from './crm-showbuilder.mjs'
 import { loadCalendarAlerts, updateCalendarAlerts } from './crm-calendar-alerts.mjs'
@@ -444,7 +443,7 @@ export function crmDataPlugin() {
       })
 
       // THE DAILY REPORT (2026-11-11). The page builds itself from what the app already holds plus
-      // this: the day's events from every calendar, Claude's notes for the day, and On my plate.
+      // this: the day's events from every calendar, and Claude's notes for the day.
       // `/write` starts the notes and answers at once; the page then re-reads until they are in.
       // (Registered before the bare path, which would otherwise match it by prefix.)
       // THE GIG SUMMARY (2026-11-14). `/write` starts Claude writing one project's day-of summary and
@@ -702,36 +701,6 @@ export function crmDataPlugin() {
           res.statusCode = 500
           res.end(JSON.stringify({ error: e?.message || 'Failed to load the Playbook.' }))
         }
-      })
-
-      // --- Home list: the big things he is working on, under everything on Home (crm-home-list.mjs) ---
-      server.middlewares.use('/api/home-list/add', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => ({ item: await addHomeListItem(b.text, { position: b.position, depth: b.depth }) }))
-      })
-      server.middlewares.use('/api/home-list/rename', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => await renameHomeListItem(b.id, b.text))
-      })
-      server.middlewares.use('/api/home-list/layout', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => await saveHomeListLayout(b.rows))
-      })
-      server.middlewares.use('/api/home-list/delete', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => await deleteHomeListItem(b.id))
-      })
-      server.middlewares.use('/api/home-list', (req, res, next) => {
-        if (req.method !== 'GET') return next()
-        Promise.resolve(loadHomeList())
-          .then((items) => {
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ items }))
-          })
-          .catch((e) => {
-            res.statusCode = 500
-            res.end(JSON.stringify({ error: e?.message || 'Failed to load the list.' }))
-          })
       })
 
       // --- Show Builder: the folded-in Show Builder app (crm-showbuilder.mjs) ---

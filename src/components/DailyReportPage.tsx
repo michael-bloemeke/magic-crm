@@ -16,7 +16,7 @@ import { buildReport, dayBounds, localToday, renderReportHtml } from '../../mobi
 // Preview; printing from there is the Mac's job.
 //
 // THE FACTS ARE LIVE; THE NOTES ARE WRITTEN ONCE. Tasks and projects come from the app, the calendar
-// and On my plate from /api/daily-report, on every open. Claude's notes take a minute or two, so
+// from /api/daily-report, on every open. Claude's notes take a minute or two, so
 // they are written the first time the report is opened each day and kept (in `daily_reports`, where
 // the phone reads them too). "Rewrite notes" does it again on demand, after the day has moved on.
 //
@@ -110,7 +110,7 @@ export function DailyReportPage({
     // Which projects have an open task at all (for the "No task scheduled" list). A task ticked on
     // this screen still counts, so ticking never rebuilds the page.
     const withTask = [...new Set(tasks.filter((t) => t.projectId && (!t.done || checked.has(t.id))).map((t) => t.projectId))].sort()
-    return JSON.stringify([date, onReport, named, withTask, stageNames, data?.events, data?.plate, data?.notes, writing, unreadMail])
+    return JSON.stringify([date, onReport, named, withTask, stageNames, data?.events, data?.notes, writing, unreadMail])
   }, [tasks, projects, stageNames, data, writing, unreadMail, date, checked])
 
   const html = useMemo(() => {
@@ -126,7 +126,6 @@ export function DailyReportPage({
       stageNames,
       bookedStageIds: [...bookedIds],
       events: data.events,
-      plate: data.plate,
       notes,
       unreadMail,
       checkedIds: [...checked],

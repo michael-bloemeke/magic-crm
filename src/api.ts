@@ -1594,14 +1594,13 @@ export async function markThreadRead(threadId: string): Promise<{ ok: boolean; n
 
 // ---- The daily report (2026-11-11) --------------------------------------------------------------
 // The page (mobile/dailyreport-core.js) builds itself from the tasks and projects the app already
-// holds, plus this: the day's events from every calendar, Claude's notes for the day, On my plate.
+// holds, plus this: the day's events from every calendar, and Claude's notes for the day.
 export type DailyReportData = {
   date: string
   events: import('../mobile/dailyreport-core.js').ReportEvent[]
   calendarOk: boolean
   calendarNote: string
   notes: import('../mobile/dailyreport-core.js').ReportNotesRow | null
-  plate: HomeListItem[]
   writing: boolean
 }
 export async function loadDailyReport(date: string, from: string, to: string): Promise<DailyReportData> {
@@ -2033,28 +2032,6 @@ export async function duplicateShow(id: string): Promise<Show> {
 }
 export async function deleteShow(id: string): Promise<void> {
   await postJsonStrict('/api/shows/delete', { id }, 'Could not delete the show')
-}
-
-// --- Home list: the big things he is working on (crm-home-list.mjs; the phone shares the `home_list` rows) ---
-// Add and delete only, by his design: no due date, no checkbox, no rename.
-export type HomeListItem = { id: string; text: string; createdAt: string; position: number | null; depth: number }
-
-export async function loadHomeList(): Promise<HomeListItem[]> {
-  const res = await fetch('/api/home-list')
-  if (!res.ok) throw new Error(`Failed to load the list (${res.status})`)
-  return ((await res.json()).items ?? []) as HomeListItem[]
-}
-export async function addHomeListItem(text: string, place?: { position: number | null; depth: number }): Promise<HomeListItem> {
-  return (await postJsonStrict<{ item: HomeListItem }>('/api/home-list/add', { text, ...place }, 'Could not add that')).item
-}
-export async function renameHomeListItem(id: string, text: string): Promise<void> {
-  await postJsonStrict('/api/home-list/rename', { id, text }, 'Could not rename that')
-}
-export async function saveHomeListLayout(rows: { id: string; position: number | null; depth: number }[]): Promise<void> {
-  if (rows.length) await postJsonStrict('/api/home-list/layout', { rows }, 'Could not save the new order')
-}
-export async function deleteHomeListItem(id: string): Promise<void> {
-  await postJsonStrict('/api/home-list/delete', { id }, 'Could not delete that')
 }
 
 // --- Gig summary (2026-11-14) -------------------------------------------------

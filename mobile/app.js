@@ -4056,7 +4056,7 @@ function openPreview(opts) {
 // the Mac uses, so the two can never show different reports. Read the top of that file for what is
 // on the report and why. This function only gathers what the document needs and listens to it.
 //
-// THE FACTS ARE LIVE, THE NOTES ARE THE MAC'S. Tasks, projects and On my plate are already in SNAP;
+// THE FACTS ARE LIVE, THE NOTES ARE THE MAC'S. Tasks and projects are already in SNAP;
 // the calendar comes from phone-api `daily-events`. Claude's notes are written on the Mac (Claude and
 // his planning files live there), so the phone shows the last ones written and ASKS for new ones by
 // marking the day `requested`. See requestDailyNotes.
@@ -4115,7 +4115,6 @@ function openDailyReport() {
     rewrite.disabled = waiting() || st.asking
     rewrite.textContent = waiting() || st.asking ? 'Writing…' : status === 'ready' ? 'Rewrite notes' : 'Write notes'
     // Everything that decides what the document says, EXCEPT which boxes are ticked.
-    var plate = plateItems()
     var onReport = (SNAP.tasks || [])
       .filter(function (t) { return t.dueDate && t.dueDate <= date && (!t.done || st.checked[t.id]) })
       .map(function (t) { return [t.id, t.title, t.dueDate, t.dueTime, t.durationMin, t.projectId] })
@@ -4124,7 +4123,7 @@ function openDailyReport() {
     // this screen still counts, so ticking never rebuilds the page.
     var withTask = {}
     ;(SNAP.tasks || []).forEach(function (t) { if (t.projectId && (!t.done || st.checked[t.id])) withTask[t.projectId] = 1 })
-    var key = JSON.stringify([date, onReport, named, Object.keys(withTask).sort(), st.events, plate, st.notes, UNREAD_MAIL])
+    var key = JSON.stringify([date, onReport, named, Object.keys(withTask).sort(), st.events, st.notes, UNREAD_MAIL])
     if (key === st.key) return
     st.key = key
     var stageNames = {}
@@ -4136,7 +4135,6 @@ function openDailyReport() {
       stageNames: stageNames,
       bookedStageIds: Object.keys(stageSetForRole('booked')),
       events: st.events || [],
-      plate: plate,
       notes: st.notes,
       unreadMail: UNREAD_AT ? UNREAD_MAIL : null,
       checkedIds: Object.keys(st.checked),

@@ -668,8 +668,8 @@ console.log('\n== home: each tile opens its own list ==')
   await settle()
   ok(document.querySelectorAll('.statcard:not(.dr-open)').length === 6, 'Home shows the four tiles plus the Mac\'s money and daily-duties tiles')
   ok(!!document.querySelector('.statcard.s-duty') && document.querySelector('.statcard.s-duty .n').textContent === '0/3', 'daily duties start at 0 of the three defaults')
-  ok(!has('Needs attention') && !has('Next 7 days') && document.querySelectorAll('#view .card').length === 1 && !!document.querySelector('#view .card.plate'),
-     'and under them only the On my plate list')
+  ok(!has('Needs attention') && !has('Next 7 days') && document.querySelectorAll('#view .card').length === 0,
+     'and nothing under them (On my plate was removed 2026-12-09)')
   const tile = (label) => [...document.querySelectorAll('.statcard')].find((c) => c.textContent.includes(label))
   ok(tile('Overdue tasks').querySelector('.n').textContent === '1', 'the overdue tile counts one')
 
@@ -719,145 +719,6 @@ console.log('\n== home: each tile opens its own list ==')
   ok(document.querySelector('#back-btn').classList.contains('hidden'), 'Back is hidden on Home with nothing behind it')
 
   SNAP.projects = saved.projects; SNAP.tasks = saved.tasks
-}
-
-console.log('\n== home: On my plate ==')
-{
-  // Michael, 2026-10-24: a plain list under the tiles. Add and delete only: no due date, no checkbox,
-  // no rename. The rows are the Mac's too (home_list).
-  const savedConfirm = globalThis.confirm // the harness answers every confirm() with yes
-  document.querySelectorAll('.sheet').forEach((x) => x.remove())
-  __app.setDetail(null); __app.setTab('home')
-  SNAP.homeList = []; SNAP.homeListError = ''
-  __app.render(); await settle()
-  let card = document.querySelector('#view .card.plate')
-  ok(!!card && !!card.previousElementSibling && card.previousElementSibling.classList.contains('statgrid'), 'the list sits under the tiles')
-  ok(card.querySelector('.plate-title').textContent === 'On my plate', 'titled On my plate')
-  ok(card.textContent.includes('Nothing on your plate yet'), 'an empty list says so')
-  ok(!card.querySelector('.check') && !card.querySelector('input[type="date"]') && !card.querySelector('input[type="checkbox"]'), 'no checkbox and no due date')
-
-  SNAP.homeList = [{ id: 'hl-a', text: 'Website booking flow', createdAt: '' }, { id: 'hl-b', text: 'Keynote demo reel', createdAt: '' }]
-  __app.render(); await settle()
-  card = document.querySelector('#view .card.plate')
-  const rows = () => [...document.querySelectorAll('#view .plate-row .plate-text')].map((x) => x.textContent)
-  ok(rows().join('|') === 'Website booking flow|Keynote demo reel', 'items show in the order they were added', rows().join('|'))
-  ok(card.querySelector('.plate-n').textContent === '2', 'with a count')
-  ok(!card.querySelector('[contenteditable]') && card.querySelectorAll('.plate-row input').length === 0, 'an item cannot be renamed in place')
-
-  CALLS.length = 0
-  card.querySelector('.plate-add input').value = '  Pricing page refresh  '
-  card.querySelector('.plate-add button').dispatchEvent(new window.Event('click'))
-  await settle()
-  ok(CALLS.some((c) => c.name === 'addHomeListItem' && c.args[0] === 'Pricing page refresh'), 'Add sends the trimmed text', JSON.stringify(CALLS))
-  ok(rows().join('|') === 'Website booking flow|Keynote demo reel|Pricing page refresh', 'the new item lands at the bottom', rows().join('|'))
-  ok(document.querySelector('#view .plate-add input').value === '' && document.querySelector('#view .plate-n').textContent === '3', 'the box empties and the count goes up')
-
-  CALLS.length = 0
-  document.querySelector('#view .plate-add input').value = '   '
-  document.querySelector('#view .plate-add button').dispatchEvent(new window.Event('click'))
-  await settle()
-  ok(!CALLS.some((c) => c.name === 'addHomeListItem'), 'a blank entry is not added')
-
-  globalThis.confirm = () => false
-  document.querySelector('#view .plate-row .taskdel').dispatchEvent(new window.Event('click'))
-  await settle()
-  ok(!CALLS.some((c) => c.name === 'deleteHomeListItem') && rows().length === 3, 'cancelling the delete keeps the item')
-  globalThis.confirm = () => true
-  document.querySelector('#view .plate-row .taskdel').dispatchEvent(new window.Event('click'))
-  await settle()
-  ok(CALLS.some((c) => c.name === 'deleteHomeListItem' && c.args[0] === 'hl-a'), 'confirming deletes that item by id')
-  ok(rows().join('|') === 'Keynote demo reel|Pricing page refresh', 'and it leaves the list', rows().join('|'))
-
-  SNAP.homeList = []; SNAP.homeListError = 'boom'
-  __app.render(); await settle()
-  ok(document.querySelector('#view .plate').textContent.includes('Could not load the list'), 'a failed read says so instead of looking empty')
-
-  globalThis.confirm = savedConfirm
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
-  SNAP.homeList = []; SNAP.homeListError = ''
-}
-
-console.log('\n== home: On my plate as an outline (2026-10-31) ==')
-{
-  // Michael: rename, reorder, and make an item "a subset of another item... kind of indented".
-  const P = await import('../homelist-core.js')
-  const mk = (spec) => spec.map(([id, depth], k) => ({ id, text: id, createdAt: String(k), position: (k + 1) * 1000, depth }))
-  const shape = (xs) => xs.map((x) => x.depth + x.id).join(' ')
-  let L = mk([['A', 0], ['B', 0], ['C', 0], ['D', 0]])
-  ok(!P.canIndent(L, 'A'), 'the first item cannot be indented (nothing above to belong to)')
-  L = P.indent(L, 'B'); ok(shape(L) === '0A 1B 0C 0D', 'Tab puts B under A', shape(L))
-  ok(!P.canIndent(L, 'B'), 'B cannot go two levels under A')
-  L = P.indent(L, 'C'); L = P.indent(L, 'C'); ok(shape(L) === '0A 1B 2C 0D', 'C goes under B, a level deeper', shape(L))
-  L = P.moveUp(L, 'D'); ok(shape(L) === '0D 0A 1B 2C', 'moving D up jumps the whole A block, children and all', shape(L))
-  L = P.moveDown(L, 'D'); ok(shape(L) === '0A 1B 2C 0D', 'and back down past it', shape(L))
-  ok(!P.canMoveUp(L, 'B') && !P.canMoveDown(L, 'B'), 'B has no sibling under A, so it stays put (outdent to leave A)')
-  L = P.outdent(L, 'B'); ok(shape(L) === '0A 0B 1C 0D', 'Shift+Tab brings B out, and C comes with it', shape(L))
-  L = P.insertAfter(L, 'B', { id: 'N', text: 'N', createdAt: '', position: null, depth: 3 }); ok(shape(L) === '0A 0B 1C 0N 0D', 'Enter adds after B and its sub-items, at B\'s level', shape(L))
-  L = P.removeItem(L, 'B'); ok(shape(L) === '0A 1C 0N 0D', 'deleting B keeps C, now under A', shape(L))
-  ok(shape(P.normalize(mk([['X', 2], ['Y', 3]]))) === '0X 1Y', 'normalize never lets an item hang deeper than one under the item above')
-  const before = P.withPositions(L), after = P.withPositions(P.moveUp(L, 'D'))
-  ok(JSON.stringify(P.layoutChanges(before, after)) === JSON.stringify([{ id: 'D', position: 3000, depth: 0 }, { id: 'N', position: 4000, depth: 0 }]), 'only the rows that moved are saved', JSON.stringify(P.layoutChanges(before, after)))
-  ok(shape(P.sortItems([{ id: 'late', createdAt: '2', position: null, depth: 0 }, { id: 'b', createdAt: '9', position: 2000, depth: 0 }, { id: 'a', createdAt: '1', position: 1000, depth: 0 }])) === '0a 0b 0late', 'sorted by position; a row an old build added without one goes last')
-
-  // The phone: indented rows, and the sheet that renames, moves and indents.
-  const savedConfirm = globalThis.confirm
-  document.querySelectorAll('.sheet').forEach((x) => x.remove())
-  __app.setDetail(null); __app.setTab('home')
-  SNAP.homeList = [
-    { id: 'p1', text: 'Website', createdAt: '', position: 1000, depth: 0 },
-    { id: 'p2', text: 'Service pages', createdAt: '', position: 2000, depth: 1 },
-    { id: 'p3', text: 'Keynote', createdAt: '', position: 3000, depth: 0 },
-  ]
-  SNAP.homeListError = ''
-  __app.render(); await settle()
-  const rowsP = () => [...document.querySelectorAll('#view .plate-row')]
-  const texts = () => rowsP().map((r) => r.querySelector('.plate-text').textContent).join('|')
-  ok(rowsP()[1].style.paddingLeft === '20px' && rowsP()[0].style.paddingLeft === '0px', 'a sub-item is drawn indented under its parent')
-  ok(rowsP()[1].querySelector('.plate-b.d1') && rowsP()[0].querySelector('.plate-b.d0'), 'with a ring bullet instead of a dot')
-
-  rowsP()[2].querySelector('.plate-text').dispatchEvent(new window.Event('click')); await settle()
-  let sh = document.querySelector('.sheet')
-  ok(!!sh && sh.querySelector('textarea').value === 'Keynote', 'tapping an item opens its sheet with the name ready to edit')
-  const btn = (label) => [...sh.querySelectorAll('.plate-moves .do-alt')].find((b) => b.textContent === label)
-  ok(btn('Move down').disabled && btn('Outdent').disabled && !btn('Move up').disabled && !btn('Indent').disabled, 'only the moves that make sense are enabled')
-
-  CALLS.length = 0
-  btn('Move up').dispatchEvent(new window.Event('click')); await settle()
-  ok(texts() === 'Keynote|Website|Service pages', 'Move up takes it above Website and its sub-item', texts())
-  const lay = CALLS.find((c) => c.name === 'saveHomeListLayout')
-  ok(!!lay && lay.args[0].length === 3, 'and saves the new order', JSON.stringify(CALLS))
-  ok(btn('Move up').disabled && !btn('Move down').disabled, 'the buttons update while the sheet stays open')
-
-  sh.querySelector('textarea').value = '  Write the keynote  '
-  CALLS.length = 0
-  sh.querySelector('.btn-gold').dispatchEvent(new window.Event('click')); await settle()
-  ok(CALLS.some((c) => c.name === 'renameHomeListItem' && c.args[0] === 'p3' && c.args[1] === 'Write the keynote'), 'Save name renames it, trimmed', JSON.stringify(CALLS))
-  ok(!document.querySelector('.sheet') && texts().startsWith('Write the keynote|'), 'and the list shows the new name', texts())
-
-  // Indent Website under the keynote: its own sub-item comes along, a level deeper.
-  rowsP()[1].querySelector('.plate-text').dispatchEvent(new window.Event('click')); await settle()
-  sh = document.querySelector('.sheet')
-  btn('Indent').dispatchEvent(new window.Event('click')); await settle()
-  ok(rowsP()[1].style.paddingLeft === '20px' && rowsP()[2].style.paddingLeft === '40px', 'Indent moves it under the item above, sub-items and all')
-  sh.querySelector('.sheet-x').dispatchEvent(new window.Event('click'))
-
-  // Deleting a parent keeps its sub-item, pulled out a level.
-  globalThis.confirm = () => true
-  CALLS.length = 0
-  rowsP()[1].querySelector('.taskdel').dispatchEvent(new window.Event('click')); await settle()
-  ok(CALLS.some((c) => c.name === 'deleteHomeListItem' && c.args[0] === 'p1'), 'the X still deletes')
-  ok(texts() === 'Write the keynote|Service pages' && rowsP()[1].style.paddingLeft === '20px', 'and its sub-item stays, now under the item above', texts())
-
-  CALLS.length = 0
-  document.querySelector('#view .plate-add input').value = 'Blog'
-  document.querySelector('#view .plate-add button').dispatchEvent(new window.Event('click')); await settle()
-  const addCall = CALLS.find((c) => c.name === 'addHomeListItem')
-  ok(!!addCall && addCall.args[1] && addCall.args[1].depth === 0 && addCall.args[1].position > 2000, 'Add puts a new item at the bottom, top level', JSON.stringify(addCall))
-
-  globalThis.confirm = savedConfirm
-  document.querySelectorAll('.sheet').forEach((x) => x.remove())
-  if (document.activeElement && document.activeElement.blur) document.activeElement.blur()
-  SNAP.homeList = []; SNAP.homeListError = ''
 }
 
 console.log('\n== back button ==')
@@ -1205,7 +1066,7 @@ console.log('\n== the daily report: the rules (dailyreport-core.js) ==')
     { id: 'e2', calendar: 'Personal', title: 'Dinner with Meg', allDay: false, start: at(18, 30), end: at(20), busy: true, location: '', booking: false, crm: '' },
     { id: 'e3', calendar: 'Work', title: 'Call the venue', allDay: false, start: at(14, 30), end: at(15), busy: true, location: '', booking: false, crm: 'task' },
   ]
-  const model = D.buildReport({ dateISO: day, tasks, projects, stageNames: { s1: 'Proposal' }, bookedStageIds: [], events, plate: [{ id: 'x', text: 'Holiday outreach', depth: 0 }], notes: null, unreadMail: 3, checkedIds: [] })
+  const model = D.buildReport({ dateISO: day, tasks, projects, stageNames: { s1: 'Proposal' }, bookedStageIds: [], events, notes: null, unreadMail: 3, checkedIds: [] })
   ok(model.groups.map((g) => g.key + ':' + g.items.map((i) => i.id).join('')).join(' ') === 'overdueProject:a overdueOwn:b todayProject:c todayOwn:d',
     'four groups in his order: overdue on projects, overdue own, today on projects, today own', model.groups.map((g) => g.key + ':' + g.items.map((i) => i.id).join('')).join(' '))
   ok(model.counts.total === 4 && model.counts.overdue === 2 && model.counts.dueToday === 2, 'future and finished tasks stay off the report')
@@ -1244,7 +1105,7 @@ console.log('\n== the daily report: the rules (dailyreport-core.js) ==')
     { id: 'n3', client: 'Finished Show', bucket: 'completed', stageId: 's1', eventDate: '2026-10-01' },
   ]
   const moreTasks = [...tasks, { id: 'g', projectId: 'n2', title: 'Check in next month', dueDate: '2026-12-15', dueTime: '', done: false }, { id: 'h', projectId: 'n1', title: 'Old one', dueDate: '2026-11-01', dueTime: '', done: true }]
-  const flagsIn = { dateISO: day, tasks: moreTasks, projects: many, stageNames: { s1: 'Proposal', inquiry: 'Inquiry' }, bookedStageIds: [], events: [], plate: [], unreadMail: null, checkedIds: [] }
+  const flagsIn = { dateISO: day, tasks: moreTasks, projects: many, stageNames: { s1: 'Proposal', inquiry: 'Inquiry' }, bookedStageIds: [], events: [], unreadMail: null, checkedIds: [] }
   const mf = D.buildReport({ ...flagsIn, notes: { reportDate: day, status: 'ready', generatedAt: at(7), error: '', notes: { briefing: 'x', tasks: {}, inquiries: { q2: 'Call her today. Nothing argues against it.' } } } })
   ok(mf.inquiries.map((q) => q.id).join(',') === 'q2,q1', 'every active project in the Inquiry stage is listed, the longest wait first (archived ones are not)', mf.inquiries.map((q) => q.id).join(','))
   ok(mf.inquiries[0].waitedLabel === 'Waiting 3 days' && mf.inquiries[1].waitedLabel === 'Came in today', 'each says how long it has waited', mf.inquiries.map((q) => q.waitedLabel).join(' | '))
@@ -1279,12 +1140,11 @@ console.log('\n== the daily report: the phone ==')
   const D = await import('../dailyreport-core.js')
   const today = D.localToday()
   const yesterday = (() => { const d = new Date(); d.setDate(d.getDate() - 1); return D.localToday(d) })()
-  const savedTasks = SNAP.tasks, savedList = SNAP.homeList
+  const savedTasks = SNAP.tasks
   SNAP.tasks = [
     { id: 'dr1', projectId: 'sarah-whitfield', title: 'Send Sarah the contract', dueDate: yesterday, dueTime: '', done: false },
     { id: 'dr2', projectId: '', title: 'Order new decks', dueDate: today, dueTime: '', done: false },
   ]
-  SNAP.homeList = [{ id: 'hl-1', text: 'Holiday outreach', createdAt: '', position: 1000, depth: 0 }]
   document.querySelectorAll('.sheet, .previewpane').forEach((x) => x.remove())
   __app.setDetail(null); __app.setTab('home')
   __app.render(); await settle()
@@ -1304,7 +1164,7 @@ console.log('\n== the daily report: the phone ==')
   ok(CALLS.some((c) => c.name === 'requestDailyNotes' && c.args[0] === today), 'the first open of the day asks the Mac for notes', JSON.stringify(CALLS.map((c) => c.name)))
   let frame = pane.querySelector('iframe.pv-frame')
   ok(!!frame && frame.srcdoc.includes('Send Sarah the contract') && frame.srcdoc.includes('Order new decks'), 'the report shows the overdue task and the one due today')
-  ok(frame.srcdoc.includes('Sarah Whitfield') && frame.srcdoc.includes('Holiday outreach'), 'with the project named and On my plate listed')
+  ok(frame.srcdoc.includes('Sarah Whitfield') && !frame.srcdoc.includes('On my plate'), 'with the project named, and no On my plate list (removed 2026-12-09)')
   ok(pane.querySelector('.pv-sub').textContent.includes('Waiting for your Mac') && pane.querySelector('.dr-rewrite').disabled, 'and says it is waiting for the Mac', pane.querySelector('.pv-sub').textContent)
   ok(!pane.querySelector('.dr-print'), 'no Print button on a phone')
 
@@ -1365,7 +1225,7 @@ console.log('\n== the daily report: the phone ==')
   ok(!document.querySelector('.previewpane.dr-pane') && !document.body.classList.contains('previewing'), 'Home (back) closes it')
 
   DAILY.row = null; DAILY.calendarFails = false
-  SNAP.tasks = savedTasks; SNAP.homeList = savedList
+  SNAP.tasks = savedTasks
   __app.setDetail(null)
 }
 

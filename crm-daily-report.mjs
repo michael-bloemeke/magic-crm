@@ -33,7 +33,6 @@ import { RECORDS_DIR, loadAll, loadTasks, loadStructure } from './crm-data-core.
 import { CRM_STORE, sb, getCachedCalendarMap, getCachedInvoices } from './crm-store.mjs'
 import { contactsForProject, emailsForProject } from './crm-links.mjs'
 import { searchThreads, isConnected as gmailConnected } from './crm-gmail.mjs'
-import { loadHomeList } from './crm-home-list.mjs'
 import { proposalsOverview } from './crm-proposals.mjs'
 import { GROUPS, INQUIRY_STAGE, groupOf, placeEvents, dayBounds, localToday, longDate, clock, clockRange, daysBetween, tidy, ROUTINE } from './mobile/dailyreport-core.js'
 
@@ -357,13 +356,10 @@ export async function buildPrompt(dateISO) {
   const active = all.filter((p) => p.bucket === 'active').sort((a, b) => str(a.eventDate || '9999').localeCompare(str(b.eventDate || '9999')))
   const pipeline = active.map((p) => `  ${p.client} | ${stageName[p.stageId] || p.stageId} | ${p.eventDate ? longDate(p.eventDate, false) : 'no date'} | ${money(p.totalFee) || 'no quote'}`).join('\n')
 
-  // ---- On my plate, and the plans ----
-  let plate = ''
-  try {
-    plate = (await loadHomeList()).map((x) => `${'  '.repeat(1 + (x.depth || 0))}- ${x.text}`).join('\n')
-  } catch {
-    plate = '  (could not load)'
-  }
+  // ---- His big projects, and the plans ----
+  // The big projects list is Playbook page 00 (since 2026-12-09; it replaced the Home page's list).
+  const bigProjects = readText(path.join(BUSINESS_DIR, 'Playbook pages', '00 Big projects.md'), 9000)
+    .replace(/^---\n[\s\S]*?\n---\n/, '').replace(/\n## Sources[\s\S]*$/, '').trim()
   const plans = [
     ['His own to-do list (to-do.md, the "Now" section; parts are out of date, trust the dates)', sections(path.join(CLAUDE_HOME, 'to-do.md'), [/^## Now/], 9000)],
     ['The ninety-day plan agreed with Jonah Babins, his head coach (projects.md)', sections(path.join(BUSINESS_DIR, 'projects.md'), [/Priority order/, /NINETY-DAY PLAN/, /CORPORATE MIX PUSH/, /Ideas to ask Michael about/], 4500)],
@@ -393,8 +389,8 @@ export async function buildPrompt(dateISO) {
     '=== EVERY ACTIVE PROJECT IN THE PIPELINE (client | stage | event date | quote) ===',
     pipeline || '(empty)',
     '',
-    '=== "ON MY PLATE": HIS OWN LIST OF THE LARGER THINGS HE IS WORKING ON, IN HIS ORDER ===',
-    plate || '  (empty)',
+    '=== HIS BIG PROJECTS: THE LARGER THINGS HE WANTS TO DO, IN HIS ORDER (Playbook page 00) ===',
+    bigProjects || '  (could not load)',
     '',
     '=== HIS PLANS (background for choosing the larger project; some of it is weeks old) ===',
     ...plans.map(([label, body]) => `--- ${label} ---\n${body}\n`),
@@ -442,7 +438,7 @@ PROJECTS WITH NO TASK. The page lists every active project that has no open task
 THE BRIEFING. Three to five sentences on where things stand this morning: what matters most today, what is waiting on clients, what is coming up soon, and anything at risk of being dropped. Facts from the material only. No pep talk.
 
 THE LARGER PROJECT ("focus"). This is what he works on AFTER the tasks are done, when he has time. Pick ONE.
-- Choose from his own "On my plate" list and his plans. Weigh what moves the business now: his coach's standing judgement is that the business has a leads problem, so work that brings in or converts leads (the website and its qualifying form, the blog, the promo video, outreach to past clients, holiday bookings in season) outranks tooling and tidying. Respect dates: skip anything already finished or past.
+- Choose from his big projects list and his plans. Weigh what moves the business now: his coach's standing judgement is that the business has a leads problem, so work that brings in or converts leads (the website and its qualifying form, the blog, the promo video, outreach to past clients, holiday bookings in season) outranks tooling and tidying. Respect dates: skip anything already finished or past.
 - "title": the project, in a few words, his wording where possible.
 - "why": two or three sentences on why this one today, given the season, the pipeline, and his plans.
 - "firstStep": the single concrete thing to start with, specific enough to begin without thinking.
@@ -657,17 +653,16 @@ export async function serveRequests() {
 // 5. What the page asks for
 // ---------------------------------------------------------------------------------------------
 
-// Everything the Mac's page cannot work out from what it already holds: the day's events, the notes
-// row and On my plate. Tasks and projects are already in the app.
+// Everything the Mac's page cannot work out from what it already holds: the day's events and the
+// notes row. Tasks and projects are already in the app.
 export async function reportData({ date, from, to } = {}) {
   const dateISO = /^\d{4}-\d{2}-\d{2}$/.test(str(date)) ? date : localToday()
   const bounds = from && to ? { from, to } : dayBounds(dateISO)
-  const [cal, notes, plate] = await Promise.all([
+  const [cal, notes] = await Promise.all([
     dayEvents(bounds.from, bounds.to).catch((e) => ({ ok: false, events: [], error: str(e?.message || e) })),
     loadNotes(dateISO).catch(() => null),
-    loadHomeList().catch(() => []),
   ])
-  return { date: dateISO, events: cal.events || [], calendarOk: !!cal.ok, calendarNote: cal.reason || cal.error || (cal.errors || []).join('; ') || '', notes, plate, writing: inflight.has(dateISO) }
+  return { date: dateISO, events: cal.events || [], calendarOk: !!cal.ok, calendarNote: cal.reason || cal.error || (cal.errors || []).join('; ') || '', notes, writing: inflight.has(dateISO) }
 }
 
 // ---- THE REPORT AS A PDF FILE (2026-11-11) ---------------------------------------------------

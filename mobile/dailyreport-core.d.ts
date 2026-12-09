@@ -43,7 +43,6 @@ export type ReportInput = {
   stageNames?: Record<string, string>
   bookedStageIds?: string[]
   events?: ReportEvent[]
-  plate?: { text: string; depth?: number }[]
   notes?: ReportNotesRow | null
   unreadMail?: number | null
   checkedIds?: string[]

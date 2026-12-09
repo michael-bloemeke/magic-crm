@@ -15,7 +15,7 @@
 //      same breath: "Don't try to jam those non-scheduled tasks, because I don't want you to try to
 //      estimate how long they're going to take. I don't trust your judgment on that."
 //   3. The larger project to work on once the tasks are done, chosen by Claude from his plans and his
-//      own "On my plate" list.
+//      big projects list (Playbook page 00).
 //
 // STANDING CONTENT: things that are on the report EVERY day because he said so once, not because
 // they are in the calendar or the task list. Add to this list when he names another; never drop one.
@@ -31,7 +31,7 @@
 //      tasks." Inquiry-stage projects are left out of this list: they are already in (b), and a new
 //      website inquiry has no task by design.
 //
-// TWO LAYERS. The FACTS (tasks, calendar, On my plate) are read live every time, so the report is
+// TWO LAYERS. The FACTS (tasks, calendar) are read live every time, so the report is
 // never stale and opens instantly. CLAUDE'S NOTES (how to handle each task, where things stand, what
 // to work on) are written on the Mac, saved in `daily_reports`, and laid over the facts when they
 // exist. No notes yet is a normal state, not an error: the report is still complete without them.
@@ -249,7 +249,6 @@ function projectLine(p, dateISO, stageNames) {
 //   stageNames     { stageId: 'Proposal Sent' }
 //   bookedStageIds [stageId] of the Booked category, for "next show"
 //   events         the day's calendar events (see above)
-//   plate          On my plate [{ id, text, depth }], already in order
 //   notes          Claude's notes row { reportDate, status, generatedAt, notes: {...} } or null
 //   unreadMail     unread client emails (a count), or null when not known
 //   checkedIds     tasks ticked off while this report is open: they stay on the page, struck through
@@ -405,7 +404,6 @@ export function buildReport(input) {
     timeline: { startMin, endMin, blocks, allDay: placed.allDay, deskAt: ROUTINE.deskAt },
     focus,
     alsoOpen,
-    plate: (input.plate || []).map((x) => ({ text: str(x.text).trim(), depth: Number(x.depth) || 0 })).filter((x) => x.text),
     notes: {
       state: notesState,
       generatedAt: row ? str(row.generatedAt) : '',
@@ -535,7 +533,6 @@ h2{font:600 19px/1.2 var(--display);color:var(--ink)}
 @container (min-width:700px){
   .nx{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:0 40px;align-items:start}
   .nx-b .also{margin-top:12px}
-  .nx-b .plate:first-child{margin-top:12px;padding-top:0;border-top:0}
 }
 .focus{margin-top:12px;font:500 25px/1.2 var(--display);color:var(--navy);letter-spacing:-.005em}
 .why{margin-top:8px;font-size:14px;line-height:1.6;max-width:66ch}
@@ -544,11 +541,6 @@ h2{font:600 19px/1.2 var(--display);color:var(--ink)}
 .also{margin-top:14px;font-size:13.5px;color:var(--muted)}
 .also li{margin-top:4px;max-width:66ch}
 .also b{font-weight:600;color:var(--ink)}
-.plate{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
-.plate h4{margin:0;font:600 13px/1.3 var(--sans);color:var(--ink)}
-.plate ul{margin-top:6px;columns:2 190px;column-gap:28px;font-size:13px;color:var(--muted)}
-.plate li{break-inside:avoid;padding:1.5px 0}
-.plate li.d1{padding-left:14px}.plate li.d2{padding-left:28px}.plate li.d3{padding-left:42px}
 
 .foot{margin-top:26px;padding-top:12px;border-top:1px solid var(--line);font-size:12px;color:var(--faint)}
 .foot.warn{color:var(--red)}
@@ -569,7 +561,6 @@ h2{font:600 19px/1.2 var(--display);color:var(--ink)}
   .task{grid-template-columns:26px minmax(0,1fr);padding:12px 0}
   .notes{grid-column:2;margin-top:5px}
   .notes:empty{display:none}
-  .plate ul{columns:1}
 }
 @media print{
   @page{size:letter;margin:.5in}
@@ -595,7 +586,6 @@ h2{font:600 19px/1.2 var(--display);color:var(--ink)}
   .now{display:none}
   .next{margin-top:16px;break-inside:avoid}
   .focus{font-size:19px}
-  .plate ul{font-size:11px}
   .foot{margin-top:16px;font-size:10px}
   .blk,.gh .n,.step,.task.done .box{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
@@ -729,10 +719,7 @@ export function renderReportHtml(model) {
       nextB += `<div class="also">If that one is blocked:<ul>${model.alsoOpen.map((a) => `<li><b>${esc(a.title)}.</b> ${esc(a.why)}</li>`).join('')}</ul></div>`
     }
   } else {
-    nextA += `<p class="why">Claude picks one of these for the day once the notes are written. Until then, this is your own list.</p>`
-  }
-  if (model.plate.length) {
-    nextB += `<div class="plate"><h4>On my plate</h4><ul>${model.plate.map((p) => `<li class="d${Math.min(3, p.depth)}">${esc(p.text)}</li>`).join('')}</ul></div>`
+    nextA += `<p class="why">Claude picks one of your big projects (Playbook page 00) for the day once the notes are written.</p>`
   }
   const next = `<div class="nx"><div class="nx-a">${nextA}</div>${nextB ? `<div class="nx-b">${nextB}</div>` : ''}</div>`
 

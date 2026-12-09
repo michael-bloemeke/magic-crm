@@ -157,11 +157,6 @@ export const STUB = {
   uncheckAllPacked: (id) => { CALLS.push({ name: 'uncheckAllPacked', args: [id] }); const s = SHOW_ROWS.find((x) => x.id === id); s.packingList = s.packingList.map((x) => ({ ...x, done: false })); return Promise.resolve(JSON.parse(JSON.stringify(s))) },
   duplicateShow: (id) => { CALLS.push({ name: 'duplicateShow', args: [id] }); const s = SHOW_ROWS.find((x) => x.id === id); const c = JSON.parse(JSON.stringify({ ...s, id: 'show-' + (SHOW_ROWS.length + 1), name: 'Copy of ' + s.name })); SHOW_ROWS.push(c); return Promise.resolve(JSON.parse(JSON.stringify(c))) },
   deleteShow: (id) => { CALLS.push({ name: 'deleteShow', args: [id] }); const i = SHOW_ROWS.findIndex((x) => x.id === id); if (i >= 0) SHOW_ROWS.splice(i, 1); return Promise.resolve() },
-  // Home's "On my plate": add hands back the new row, delete records the id.
-  addHomeListItem: (text, opts) => { CALLS.push({ name: 'addHomeListItem', args: [text, opts] }); return Promise.resolve({ id: 'hl-new-' + CALLS.length, text: String(text).trim(), createdAt: '', position: (opts && opts.position) ?? null, depth: (opts && opts.depth) || 0 }) },
-  renameHomeListItem: (id, text) => { CALLS.push({ name: 'renameHomeListItem', args: [id, text] }); return Promise.resolve({ ok: true }) },
-  saveHomeListLayout: (rows) => { CALLS.push({ name: 'saveHomeListLayout', args: [rows] }); return Promise.resolve({ ok: true, saved: rows.length }) },
-  deleteHomeListItem: (id) => { CALLS.push({ name: 'deleteHomeListItem', args: [id] }); return Promise.resolve({ ok: true }) },
   // The daily report (2026-11-11).
   // The gig summary (2026-11-14).
   loadGigSummary: (id) => { CALLS.push({ name: 'loadGigSummary', args: [id] }); const r = GIGSUM.rows[id]; return Promise.resolve(r ? JSON.parse(JSON.stringify(r)) : null) },
