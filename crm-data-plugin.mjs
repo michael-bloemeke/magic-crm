@@ -66,6 +66,7 @@ import {
 } from './crm-task-schedules.mjs'
 import { loadShows, createShow, updateShow, setPacked, uncheckAll, duplicateShow, deleteShow } from './crm-shows.mjs'
 import { loadHomeList, addHomeListItem, deleteHomeListItem, renameHomeListItem, saveHomeListLayout } from './crm-home-list.mjs'
+import { loadPlaybook } from './crm-playbook.mjs'
 import { listDocs, getDoc, saveDoc, deleteDoc, audioUploadStart, audioUploadFinish, audioRename, audioPlayUrl } from './crm-showbuilder.mjs'
 import { loadCalendarAlerts, updateCalendarAlerts } from './crm-calendar-alerts.mjs'
 import { loadRecipient, saveRecipient } from './crm-recipients.mjs'
@@ -687,6 +688,20 @@ export function crmDataPlugin() {
             res.statusCode = 500
             res.end(JSON.stringify({ error: e?.message || 'Failed to load shows.' }))
           })
+      })
+
+      // --- Playbook: the pages are markdown files in Business/Playbook pages (crm-playbook.mjs) ---
+      // Read off disk on every request, so an edited page shows the next time the Playbook loads.
+      server.middlewares.use('/api/playbook', (req, res, next) => {
+        if (req.method !== 'GET') return next()
+        try {
+          const data = loadPlaybook()
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(data))
+        } catch (e) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: e?.message || 'Failed to load the Playbook.' }))
+        }
       })
 
       // --- Home list: the big things he is working on, under everything on Home (crm-home-list.mjs) ---
