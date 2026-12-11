@@ -35,7 +35,7 @@ const HEADER_FETCH_CAP = 150 // more unknown conversations than this in one go: 
 const THREAD_CACHE_MAX = 1_000
 const FETCH_CONCURRENCY = 6
 const PROJECT_MAX_AGE_MS = 30 * 60_000 // a safety net only; changes are what normally trigger a reload
-const INBOX_FULL_EVERY_MS = 6 * 60 * 60_000
+const INBOX_FULL_EVERY_MS = 24 * 60 * 60_000 // a safety net; the change feed and the address check keep it current
 const INBOX_FETCH_CAP = 120
 const INBOX_CHUNK = 6 // addresses per search; Gmail silently returns nothing for very long searches
 
