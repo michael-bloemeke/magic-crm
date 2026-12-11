@@ -1426,12 +1426,44 @@ export type InboxData = {
   count: number
   threads: InboxThread[]
   error?: string
+  // The last good Inbox, sent because Gmail could not be reached (error says why).
+  stale?: boolean
+  // When the mail shown was loaded (epoch ms).
+  asOf?: number
+  // Answered from the saved copy without asking Gmail (the quick first request).
+  cached?: boolean
 }
 
-export async function loadInbox(): Promise<InboxData> {
-  const res = await fetch('/api/inbox')
+// THE LAST COPY OF THE MAIL, KEPT FOR THIS SESSION (2026-12-11). Opening the Inbox or a project shows
+// it at once while the fresh copy loads, instead of "Loading…" every time.
+let inboxMemo: InboxData | null = null
+export const peekInbox = (): InboxData | null => inboxMemo
+const commsMemo = new Map<string, CommsData>()
+export const peekThreads = (projectId: string): CommsData | null => commsMemo.get(projectId) ?? null
+
+// A refresh that came back empty with an error must never wipe out mail already on screen: keep it,
+// marked stale, with the reason.
+export function keepOnError<T extends { threads: unknown[]; error?: string; stale?: boolean }>(prev: T | null, next: T): T {
+  return next.error && next.threads.length === 0 && prev && prev.threads.length > 0 ? { ...prev, stale: true, error: next.error } : next
+}
+
+// Gmail's own error text is long and technical. Say what it means. The one Michael actually met
+// (2026-12-11) is the per-minute limit.
+export function mailErrorText(error: string): string {
+  if (/quota|rate ?limit|too many/i.test(error)) return 'Gmail is limiting how often the CRM can check mail right now. It usually clears within a minute.'
+  if (/not connected|invalid_grant|unauthorized|\b401\b/i.test(error)) return 'The Gmail connection needs to be reconnected.'
+  if (/fetch failed|ENOTFOUND|ETIMEDOUT|ECONNRESET|network|timeout/i.test(error)) return 'The CRM could not reach Gmail. Check the internet connection.'
+  return `Gmail did not answer: ${error}`
+}
+export const mailTime = (ms?: number) => (ms ? new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
+
+// `cached` asks for the saved Inbox straight away (the server builds one if it has none yet).
+export async function loadInbox(opts: { cached?: boolean } = {}): Promise<InboxData> {
+  const res = await fetch(opts.cached ? '/api/inbox?cached=1' : '/api/inbox')
   if (!res.ok) throw new Error(`Failed to load inbox (${res.status})`)
-  return (await res.json()) as InboxData
+  const d = (await res.json()) as InboxData
+  if (!d.error || d.threads.length) inboxMemo = d
+  return d
 }
 
 // --- Google Calendar ---------------------------------------------------------
@@ -1578,6 +1610,10 @@ export type CommsData = {
   threads: EmailThread[]
   error?: string
   noEmail?: boolean
+  // The last good copy, sent because Gmail could not be reached (error says why).
+  stale?: boolean
+  // When the mail shown was loaded (epoch ms).
+  asOf?: number
 }
 
 // Mark a Gmail thread read (clears the unread highlight). Returns needsReconnect
@@ -1696,7 +1732,9 @@ export async function loadThreads(projectId: string): Promise<CommsData> {
     body: JSON.stringify({ projectId }),
   })
   if (!res.ok) throw new Error(`Failed to load conversations (${res.status})`)
-  return (await res.json()) as CommsData
+  const d = (await res.json()) as CommsData
+  if (!d.error || d.threads.length) commsMemo.set(projectId, d)
+  return d
 }
 
 export async function draftReply(projectId: string, threadId?: string): Promise<{ draft: string; demo: boolean }> {

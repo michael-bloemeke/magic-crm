@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { loadInbox, markThreadRead as apiMarkThreadRead, type InboxData, type InboxThread } from '../api'
+import {
+  keepOnError,
+  loadInbox,
+  mailErrorText,
+  mailTime,
+  markThreadRead as apiMarkThreadRead,
+  peekInbox,
+  type InboxData,
+  type InboxThread,
+} from '../api'
 
 // One inbox for the whole pipeline: every thread that touches a contact on an
 // active project, newest first. Mail unrelated to the pipeline is filtered out.
@@ -14,14 +23,46 @@ type Props = {
 }
 
 export function InboxPage({ onOpenProject, onThreadRead }: Props) {
-  const [data, setData] = useState<InboxData | null>(null)
+  // Shown at once (2026-12-11): the copy from the last visit this session, or else the server's saved
+  // copy (built in the background when the app starts). The fresh one replaces it when it arrives.
+  const [data, setData] = useState<InboxData | null>(() => peekInbox())
   const [error, setError] = useState<string | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [checking, setChecking] = useState(true) // the page always opens by checking Gmail
+  const alive = useRef(true)
+
+  const refresh = () => {
+    setChecking(true)
+    return loadInbox()
+      .then((d) => {
+        if (!alive.current) return
+        setData((prev) => keepOnError(prev, d))
+        setError(null)
+      })
+      .catch((e) => {
+        if (alive.current && !peekInbox()) setError(String(e?.message || e))
+      })
+      .finally(() => alive.current && setChecking(false))
+  }
 
   useEffect(() => {
-    loadInbox()
-      .then((d) => setData(d))
-      .catch((e) => setError(String(e?.message || e)))
+    alive.current = true
+    const first = peekInbox()
+      ? Promise.resolve()
+      : loadInbox({ cached: true })
+          .then((d) => alive.current && setData(d))
+          .catch(() => {})
+    void first.then(() => {
+      if (!alive.current) return
+      return loadInbox()
+        .then((d) => alive.current && setData((prev) => keepOnError(prev, d)))
+        .catch((e) => {
+          if (alive.current && !peekInbox()) setError(String(e?.message || e))
+        })
+    }).finally(() => alive.current && setChecking(false))
+    return () => {
+      alive.current = false
+    }
   }, [])
 
   // Clear a thread's unread highlight locally + drop its count from the badge.
@@ -96,13 +137,20 @@ export function InboxPage({ onOpenProject, onThreadRead }: Props) {
             <p className="text-[11.5px] text-[#545b64]">Conversations with contacts on your active projects</p>
           </div>
           <span className="shrink-0 text-[11.5px] tabular-nums text-[#858d97]">
+            {checking && <span className="mr-2 italic text-[#14171b]">Checking for new mail…</span>}
             {data.threads.length} {data.threads.length === 1 ? 'thread' : 'threads'}
             {unreadTotal > 0 ? ` · ${unreadTotal} unread` : ''}
           </span>
         </div>
 
         {data.error && (
-          <p className="px-5 py-3 text-[12.5px] text-[#545b64]">Connected to Gmail, but couldn't load mail: {data.error}</p>
+          <p className="px-5 py-3 text-[12.5px] text-[#14171b]">
+            {mailErrorText(data.error)}
+            {data.stale && data.asOf ? ` Showing mail as of ${mailTime(data.asOf)}.` : ''}{' '}
+            <button type="button" onClick={() => void refresh()} className="font-semibold text-[#1a4fd0] hover:underline">
+              Try again
+            </button>
+          </p>
         )}
 
         {data.threads.length === 0 ? (

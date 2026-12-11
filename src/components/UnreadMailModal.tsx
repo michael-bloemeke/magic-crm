@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
-import { loadInbox, type InboxData, type InboxThread } from '../api'
+import { keepOnError, loadInbox, peekInbox, type InboxData, type InboxThread } from '../api'
 import { InboxRow } from './InboxPage'
 
 // A focused window of ONLY the unread messages from active-project contacts,
@@ -21,15 +21,25 @@ export function UnreadMailModal({ open, onClose, onOpenProject, onThreadRead }: 
 
   useEffect(() => {
     if (!open) return
-    setData(null)
+    // The Inbox copy from earlier this session shows at once; the fresh one replaces it (2026-12-11).
+    const cached = peekInbox()
+    setData(cached)
+    setThreads(cached ? cached.threads.filter((t) => (t.unread ?? 0) > 0) : [])
     setError(null)
     setOpenId(null)
     loadInbox()
       .then((d) => {
+        // A refusal from Gmail with nothing in it leaves the unread mail already on screen alone.
+        if (d.error && d.threads.length === 0 && cached) {
+          setData((prev) => keepOnError(prev, d))
+          return
+        }
         setData(d)
         setThreads(d.threads.filter((t) => (t.unread ?? 0) > 0))
       })
-      .catch((e) => setError(String(e?.message || e)))
+      .catch((e) => {
+        if (!cached) setError(String(e?.message || e))
+      })
   }, [open])
 
   useEffect(() => {

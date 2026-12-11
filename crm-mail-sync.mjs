@@ -295,12 +295,19 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
   }
 
   // ---- the Inbox: every conversation with any active client ----
-  let inbox = null // { stamp, addrs:Set, threads, fullAt, at, complete }
+  //
+  // A full build runs a search per six client addresses, and on 2026-12-11 Gmail's per-minute limit
+  // cut one short partway through. So nothing is all-or-nothing here: an address whose search was
+  // refused is simply left out of `addrs` and searched again on the next visit, and a conversation
+  // that would not download is kept in `retry` and fetched again then. The Inbox shown meanwhile has
+  // everything that did load.
+  let inbox = null // { stamp, addrs:Set (searched), retry:Set (ids), threads, fullAt, at }
   let inboxFlight = null
 
   async function listFor(addrs) {
     const listed = new Map()
-    const errors = []
+    const failed = []
+    let error = null
     for (let i = 0; i < addrs.length; i += INBOX_CHUNK) {
       const chunk = addrs.slice(i, i + INBOX_CHUNK)
       const q = chunk.map((e) => `from:${e} OR to:${e}`).join(' OR ')
@@ -308,45 +315,52 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
         const list = await gmail().users.threads.list({ userId: 'me', q, maxResults: 50 })
         for (const t of list.data.threads || []) if (!listed.has(t.id)) listed.set(t.id, String(t.historyId || ''))
       } catch (e) {
-        errors.push(e)
+        failed.push(...chunk)
+        error = error || e
       }
     }
-    return { listed, errors }
+    return { listed, failed, error }
   }
 
   const involves = (t, addrSet) => (t.participants || []).some((p) => addrSet.has(lower(p)))
   const newestFirst = (a, b) => (b.lastTs || 0) - (a.lastTs || 0)
+  const msg = (e) => String(e?.message || e)
 
   async function fullInbox(emails, cap) {
     const st = stamp()
     const addrSet = new Set(emails)
-    const { listed, errors: listErrors } = await listFor(emails)
+    const { listed, failed, error: listError } = await listFor(emails)
+    if (failed.length === emails.length) throw listError // nothing at all came back
     if (listed.size > INBOX_FETCH_CAP) warn(`inbox: ${listed.size} conversations found, downloading ${INBOX_FETCH_CAP}`)
     const ids = [...listed.keys()].slice(0, INBOX_FETCH_CAP)
     const { map, errors } = await getThreads(ids, listed)
-    const failed = listErrors.length + errors.length
-    if (failed && inbox) throw listErrors[0] || errors[0] // keep showing the last complete Inbox
+    const retry = new Set(ids.filter((id) => !map.has(id)))
     const out = ids.map((id) => map.get(id)).filter(Boolean).filter((t) => involves(t, addrSet)).sort(newestFirst).slice(0, cap)
-    // An incomplete first build is still shown, but the next request builds it in full again.
-    inbox = { stamp: st, addrs: addrSet, threads: out, fullAt: failed ? 0 : Date.now(), at: Date.now() }
-    return failed ? { threads: out, error: String((listErrors[0] || errors[0])?.message || listErrors[0] || errors[0]) } : { threads: out }
+    const failedSet = new Set(failed)
+    inbox = { stamp: st, addrs: new Set(emails.filter((e) => !failedSet.has(e))), retry, threads: out, fullAt: Date.now(), at: Date.now() }
+    const err = listError || errors[0]
+    return err ? { threads: out, error: msg(err) } : { threads: out }
   }
 
   async function updateInbox(emails, cap) {
     const addrSet = new Set(emails)
     const st = stamp()
-    // New client addresses (a project or contact added since): search only those.
-    const added = emails.filter((e) => !inbox.addrs.has(e))
-    const { listed, errors: listErrors } = added.length ? await listFor(added) : { listed: new Map(), errors: [] }
-    if (listErrors.length) throw listErrors[0]
-    // Conversations that changed since the last build and involve a client.
+    // Addresses not yet searched: a project or contact added since, or a search Gmail refused before.
+    const pending = emails.filter((e) => !inbox.addrs.has(e))
+    const { listed, failed, error: listError } = pending.length ? await listFor(pending) : { listed: new Map(), failed: [], error: null }
+    // Conversations that changed since the last build and involve a client, plus any that would not
+    // download last time.
     const current = new Set(inbox.threads.map((t) => t.id))
     const touched = changesSince(inbox.stamp, addrSet, current)
-    const fetchIds = [...new Set([...listed.keys(), ...touched])]
+    const fetchIds = [...new Set([...listed.keys(), ...touched, ...inbox.retry])]
     const { map, errors } = await getThreads(fetchIds, listed)
-    if (errors.length) throw errors[0]
     const byId = new Map(inbox.threads.map((t) => [t.id, t]))
+    const retry = new Set()
     for (const id of fetchIds) {
+      if (!map.has(id)) {
+        retry.add(id) // did not download: keep what was shown, try again next time
+        continue
+      }
       const t = map.get(id)
       if (t && involves(t, addrSet)) byId.set(id, t)
       else byId.delete(id)
@@ -354,8 +368,11 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     // A project archived (or a contact unlinked) takes its conversations out of the Inbox.
     for (const [id, t] of byId) if (!involves(t, addrSet)) byId.delete(id)
     const out = [...byId.values()].sort(newestFirst).slice(0, cap)
-    inbox = { ...inbox, stamp: st, addrs: addrSet, threads: out, at: Date.now() }
-    return { threads: out }
+    const failedSet = new Set(failed)
+    const searched = new Set([...[...inbox.addrs].filter((e) => addrSet.has(e)), ...pending.filter((e) => !failedSet.has(e))])
+    inbox = { ...inbox, stamp: st, addrs: searched, retry, threads: out, at: Date.now() }
+    const err = listError || errors[0]
+    return err ? { threads: out, error: msg(err) } : { threads: out }
   }
 
   // Returns { threads, stale?, error?, asOf }. `cachedOnly` hands back the last Inbox at once, with no
@@ -370,7 +387,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
         if (syncFailed && inbox) {
           return { threads: inbox.threads, stale: true, error: String(syncFailed?.message || syncFailed), asOf: inbox.at }
         }
-        const fresh = !inbox || !inbox.fullAt || Date.now() - inbox.fullAt > INBOX_FULL_EVERY_MS || inbox.stamp.epoch !== epoch || inbox.stamp.seq < logStart - 1
+        const fresh = !inbox || Date.now() - inbox.fullAt > INBOX_FULL_EVERY_MS || inbox.stamp.epoch !== epoch || inbox.stamp.seq < logStart - 1
         const r = fresh ? await fullInbox(emails, cap) : await updateInbox(emails, cap)
         return { asOf: Date.now(), ...r }
       })().finally(() => {

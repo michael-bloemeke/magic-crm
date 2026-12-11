@@ -256,6 +256,33 @@ console.log('\n== the Inbox ==')
   ok(i6.stale === true && i6.threads.length > 0, 'when Gmail refuses, the last Inbox is shown marked stale')
 }
 
+console.log('\n== an Inbox build that Gmail cuts short ==')
+{
+  // Seven addresses make two searches (they are searched in alphabetical order, so Ann and the five
+  // fillers are the first search and Bob the second). The first is refused, as happened on 2026-12-11.
+  const fresh = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {} })
+  const many = [A, 'ao1@c.com', 'ao2@c.com', 'ao3@c.com', 'ao4@c.com', 'ao5@c.com', B]
+  box.failNext('list', Object.assign(new Error('Quota exceeded'), { code: 429 }))
+  fresh.poke()
+  const p1 = await fresh.inboxThreads(many)
+  ok(p1.threads.some((t) => t.id === 't3') && !p1.threads.some((t) => t.id === 't1'), 'what did load is shown (Bob), the refused part is missing (Ann)', p1.threads.map((t) => t.id).join(','))
+  ok(/Quota/.test(p1.error || ''), 'and the page is told why')
+  box.reset()
+  fresh.poke()
+  const p2 = await fresh.inboxThreads(many)
+  ok(p2.threads.some((t) => t.id === 't1') && !p2.error, 'the next visit fills in Ann\'s conversations')
+  ok(box.calls.list === 1, 'by searching only the addresses that were refused, not rebuilding everything', JSON.stringify(box.calls))
+
+  box.send('t2', { from: A, to: ME, body: 'Ann, while a download fails' })
+  box.failNext('get', Object.assign(new Error('Backend Error'), { code: 503 }))
+  fresh.poke()
+  const p3 = await fresh.inboxThreads(many)
+  ok(p3.threads.some((t) => t.id === 't2'), 'a conversation that will not download stays in the Inbox as it was')
+  fresh.poke()
+  const p4 = await fresh.inboxThreads(many)
+  ok(p4.threads.find((t) => t.id === 't2')?.messages.some((m) => m.body.includes('while a download fails')), 'and is fetched again on the next visit')
+}
+
 console.log('\n== Gmail forgets old history ==')
 {
   box.expireHistory()

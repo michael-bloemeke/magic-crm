@@ -1,4 +1,4 @@
-import type { CommsData, EmailMessage, EmailThread } from '../api'
+import { mailErrorText, mailTime, type CommsData, type EmailMessage, type EmailThread } from '../api'
 
 // The project's conversations box on Details. A fixed-height box about five rows tall; with more
 // threads you just scroll inside it. Clicking a thread opens the full-page reader; "Write email"
@@ -20,9 +20,12 @@ export function MiniComms({
   onOpenDraft,
   onToggleStar,
   onWrite,
+  onRetry,
 }: {
   data: CommsData | null
   error?: string | null
+  // "Try again" when Gmail could not be reached.
+  onRetry?: () => void
   // Drafts being discarded (inside their Undo window): already gone as far as this list is concerned.
   hiddenDraftIds?: Set<string>
   onOpen: (threadId: string) => void
@@ -71,16 +74,35 @@ export function MiniComms({
       </div>
 
       {error ? (
-        <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[12px] text-faint">{error}</p>
+        <MailTrouble text={mailErrorText(error)} onRetry={onRetry} />
       ) : !data ? (
         <p className="animate-pulse rounded-xl border border-dashed border-line px-4 py-6 text-center text-[12px] text-faint">
           Loading…
+        </p>
+      ) : data.error && total === 0 ? (
+        // Gmail refused and nothing was saved to fall back on. Until 2026-12-11 this case fell through
+        // to "No conversations yet", which told Michael a client had never written when they had.
+        <MailTrouble text={mailErrorText(data.error)} onRetry={onRetry} />
+      ) : data.noEmail ? (
+        <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[12px] text-parchment">
+          No email address on this client's contact card, so no emails can be matched to this project.
         </p>
       ) : total === 0 ? (
         <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-[12px] text-faint">
           No conversations yet.
         </p>
       ) : (
+        <>
+        {data.stale && (
+          <p className="mb-2 text-[11.5px] italic leading-snug text-parchment">
+            {data.error ? mailErrorText(data.error) : 'Gmail did not answer just now.'} Showing the emails as of {mailTime(data.asOf)}.{' '}
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="font-semibold not-italic text-brass-bright transition-colors hover:text-brass">
+                Try again
+              </button>
+            )}
+          </p>
+        )}
         <div className="board-scroll max-h-[18rem] space-y-1.5 overflow-y-auto pr-1">
           {rows.map((r) =>
             r.kind === 'thread' ? (
@@ -102,6 +124,7 @@ export function MiniComms({
             ),
           )}
         </div>
+        </>
       )}
 
       {data && !data.connected && (
@@ -113,6 +136,20 @@ export function MiniComms({
         </a>
       )}
     </section>
+  )
+}
+
+// Gmail could not be reached and there is nothing saved to show: say why, in plain words, with a retry.
+function MailTrouble({ text, onRetry }: { text: string; onRetry?: () => void }) {
+  return (
+    <div className="rounded-xl border border-dashed border-line px-4 py-5 text-center">
+      <p className="text-[12px] leading-relaxed text-parchment">{text}</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="mt-2 text-[11.5px] font-semibold text-brass-bright transition-colors hover:text-brass">
+          Try again
+        </button>
+      )}
+    </div>
   )
 }
 

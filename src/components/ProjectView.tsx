@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react'
 import { formatFee, type CategoryDef, type Project } from '../pipeline'
 import {
   loadThreads,
+  peekThreads,
+  keepOnError,
   discardGmailDraft,
   sendGmailDraft,
   starThread,
@@ -143,25 +145,47 @@ export function ProjectView({
     ),
   )
 
+  // The project's emails (2026-12-11). The copy from the last visit this session shows at once; the
+  // fresh one replaces it when it arrives. If Gmail refuses (it has a per-minute limit), mail already
+  // on screen stays, marked stale, and one quiet retry follows a few seconds later.
   useEffect(() => {
     let alive = true
-    setComms(null)
+    let retry: ReturnType<typeof setTimeout> | null = null
+    setComms(peekThreads(project.id))
     setCommsError(null)
     setOpenThreadId(null)
-    loadThreads(project.id)
-      .then((d) => alive && setComms(d))
-      .catch((e) => alive && setCommsError(String(e?.message || e)))
+    const load = (attempt: number) => {
+      loadThreads(project.id)
+        .then((d) => {
+          if (!alive) return
+          setComms((prev) => keepOnError(prev, d))
+          setCommsError(null)
+          if ((d.error || d.stale) && attempt === 0) retry = setTimeout(() => load(1), 5000)
+        })
+        .catch((e) => {
+          if (!alive) return
+          if (!peekThreads(project.id)) setCommsError(String(e?.message || e))
+          if (attempt === 0) retry = setTimeout(() => load(1), 5000)
+        })
+    }
+    load(0)
     return () => {
       alive = false
+      if (retry) clearTimeout(retry)
     }
   }, [project.id])
 
-  // Re-fetch threads from Gmail: after a star write fails, and after any draft is saved, sent or
-  // discarded, so the list always shows what Gmail actually holds.
+  // Re-fetch threads from Gmail: after a star write fails, after any draft is saved, sent or
+  // discarded, and from "Try again", so the list always shows what Gmail actually holds.
   const resyncComms = () => {
     loadThreads(project.id)
-      .then(setComms)
-      .catch(() => {})
+      .then((d) => {
+        setComms((prev) => keepOnError(prev, d))
+        setCommsError(null)
+      })
+      .catch((e) => {
+        if (!peekThreads(project.id)) setCommsError(String(e?.message || e))
+      })
   }
 
   // ---- Undo bar: a send or a discard is held for a few seconds, Gmail-style -----------------------
@@ -484,6 +508,7 @@ export function ProjectView({
               <MiniComms
                 data={comms}
                 error={commsError}
+                onRetry={resyncComms}
                 hiddenDraftIds={hiddenDraftIds}
                 onOpen={openThread}
                 onOpenDraft={openDraft}
