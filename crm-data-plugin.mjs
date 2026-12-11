@@ -239,8 +239,9 @@ export function crmDataPlugin() {
       if (!quiet) setTimeout(() => void serveGigSummaryRequests(), 16_000)
       // Build the Inbox once in the background soon after the app starts, so the first visit to it shows
       // mail at once instead of "Loading inbox…" (2026-12-11). After this, crm-mail-sync.mjs keeps it
-      // current by downloading only the conversations that change, so there is no timer for it.
-      if (!quiet) setTimeout(() => void loadInbox().catch(() => {}), 25_000)
+      // current by downloading only the conversations that change, so there is no timer for it. Its
+      // downloads are paced (createPacer in crm-mail-sync.mjs) so they never crowd out a page being opened.
+      if (!quiet) setTimeout(() => void loadInbox().catch(() => {}), 20_000)
       // Push the contract wording (every variant, fields unfilled) up to Supabase so the CLOUD can
       // build a booking agreement. Without this the phone cannot issue a booking form at all, because
       // the template needs JSDOM and only exists here. Cheap and idempotent; runs once per boot, so

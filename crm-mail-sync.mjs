@@ -54,6 +54,37 @@ async function mapLimit(items, limit, fn) {
   await Promise.all(workers)
 }
 
+// GMAIL'S SPEED LIMIT (2026-12-11). Gmail lets one account spend about 250 "units" a second, averaged
+// (a search or a conversation download costs 10, reading an email's address lines 5, the change list
+// 2). Building the Inbox six downloads at a time ran at 300 to 600 units a second, and Gmail then
+// refused whatever came next, including the project Michael had just opened. Measured the same day:
+// the Inbox built when the app starts came back half full twice, because the app's own start-up
+// requests landed in the same second. So every call below first takes its cost from an allowance that
+// refills at `perSec`, and background work (the Inbox build) leaves `reserve` untouched so a project
+// opened in the middle of a build is not kept waiting.
+export function createPacer({ perSec = 150, burst = 300, reserve = 100, now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  let tokens = burst
+  let last = now()
+  const refill = () => {
+    const t = now()
+    tokens = Math.min(burst, tokens + ((t - last) / 1000) * perSec)
+    last = t
+  }
+  return async function pace(units, { background = false } = {}) {
+    const keep = background ? reserve : 0
+    for (;;) {
+      refill()
+      if (tokens - units >= keep) {
+        tokens -= units
+        return
+      }
+      await sleep(Math.max(5, Math.ceil(((units + keep - tokens) / perSec) * 1000)))
+    }
+  }
+}
+// What each call costs, in Gmail's units.
+const COST = { profile: 1, history: 2, meta: 5, list: 10, thread: 10 }
+
 const lower = (s) => String(s || '').trim().toLowerCase()
 const uniqueAddrs = (list) => [...new Set((list || []).map(lower).filter((e) => e.includes('@')))].sort()
 
@@ -64,7 +95,7 @@ const uniqueAddrs = (list) => [...new Set((list || []).map(lower).filter((e) => 
  * @param {(full: any, me: string) => any} o.buildThread
  * @param {(payload: any) => string[]} o.addrsOf   From/To/Cc addresses of a message payload, lowercased
  */
-export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) => console.warn('[mail-sync]', ...a) }) {
+export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) => console.warn('[mail-sync]', ...a), pace = createPacer() }) {
   // ---- the change feed ----
   let historyId = null
   let epoch = 0 // bumped when the feed restarts: everything built before then rebuilds once
@@ -105,7 +136,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
   async function pull() {
     const g = gmail()
     if (!historyId) {
-      const prof = await g.users.getProfile({ userId: 'me' })
+      const prof = await pace(COST.profile).then(() => g.users.getProfile({ userId: 'me' }))
       restartFeed(prof.data.historyId)
       return
     }
@@ -115,7 +146,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     let pages = 0
     try {
       do {
-        const r = await g.users.history.list({ userId: 'me', startHistoryId: historyId, maxResults: 500, pageToken })
+        const r = await pace(COST.history).then(() => g.users.history.list({ userId: 'me', startHistoryId: historyId, maxResults: 500, pageToken }))
         records.push(...(r.data.history || []))
         if (r.data.historyId) newest = String(r.data.historyId)
         pageToken = r.data.nextPageToken || undefined
@@ -123,7 +154,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     } catch (e) {
       // Gmail keeps about a week of history. Older than that (the Mac asleep for days): start over.
       if (statusOf(e) === 404) {
-        const prof = await g.users.getProfile({ userId: 'me' })
+        const prof = await pace(COST.profile).then(() => g.users.getProfile({ userId: 'me' }))
         restartFeed(prof.data.historyId)
         return
       }
@@ -159,7 +190,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     let failure = null
     await mapLimit(unknown, FETCH_CONCURRENCY, async ([tid, mid]) => {
       try {
-        const r = await g.users.messages.get({ userId: 'me', id: mid, format: 'metadata', metadataHeaders: ['From', 'To', 'Cc'] })
+        const r = await pace(COST.meta).then(() => g.users.messages.get({ userId: 'me', id: mid, format: 'metadata', metadataHeaders: ['From', 'To', 'Cc'] }))
         addrsFor.set(tid, addrsOf(r.data.payload))
       } catch (e) {
         if (statusOf(e) !== 404) failure = failure || e // deleted since then: nothing to match
@@ -211,7 +242,8 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
 
   // Download conversations, reusing every one that has not changed. `listed` maps id -> Gmail's change
   // number from a search, when there was one. Returns id -> thread (null = gone) plus any failures.
-  async function getThreads(ids, listed) {
+  // `background` paces the downloads so they leave room for a project being opened (see createPacer).
+  async function getThreads(ids, listed, { background = false } = {}) {
     const g = gmail()
     const mine = lower(await me())
     const out = new Map()
@@ -227,7 +259,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     const errors = []
     await mapLimit(need, FETCH_CONCURRENCY, async (id) => {
       try {
-        const full = await g.users.threads.get({ userId: 'me', id, format: 'full' })
+        const full = await pace(COST.thread, { background }).then(() => g.users.threads.get({ userId: 'me', id, format: 'full' }))
         const msgs = full.data.messages || []
         const gone = msgs.length === 0 || msgs.every((m) => (m.labelIds || []).some((l) => l === 'TRASH' || l === 'SPAM'))
         const t = gone ? null : buildThread(full, mine)
@@ -261,6 +293,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
   async function buildProject(key, emails, max) {
     const st = stamp()
     const q = emails.map((e) => `from:${e} OR to:${e}`).join(' OR ')
+    await pace(COST.list)
     const list = await gmail().users.threads.list({ userId: 'me', q, maxResults: max })
     const listed = new Map((list.data.threads || []).map((t) => [t.id, String(t.historyId || '')]))
     const { map, errors } = await getThreads([...listed.keys()], listed)
@@ -312,6 +345,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
       const chunk = addrs.slice(i, i + INBOX_CHUNK)
       const q = chunk.map((e) => `from:${e} OR to:${e}`).join(' OR ')
       try {
+        await pace(COST.list, { background: true })
         const list = await gmail().users.threads.list({ userId: 'me', q, maxResults: 50 })
         for (const t of list.data.threads || []) if (!listed.has(t.id)) listed.set(t.id, String(t.historyId || ''))
       } catch (e) {
@@ -333,12 +367,12 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     if (failed.length === emails.length) throw listError // nothing at all came back
     if (listed.size > INBOX_FETCH_CAP) warn(`inbox: ${listed.size} conversations found, downloading ${INBOX_FETCH_CAP}`)
     const ids = [...listed.keys()].slice(0, INBOX_FETCH_CAP)
-    const { map, errors } = await getThreads(ids, listed)
+    const { map, errors } = await getThreads(ids, listed, { background: true })
     const retry = new Set(ids.filter((id) => !map.has(id)))
     const out = ids.map((id) => map.get(id)).filter(Boolean).filter((t) => involves(t, addrSet)).sort(newestFirst).slice(0, cap)
     const failedSet = new Set(failed)
-    inbox = { stamp: st, addrs: new Set(emails.filter((e) => !failedSet.has(e))), retry, threads: out, fullAt: Date.now(), at: Date.now() }
     const err = listError || errors[0]
+    inbox = { stamp: st, addrs: new Set(emails.filter((e) => !failedSet.has(e))), retry, threads: out, fullAt: Date.now(), at: Date.now(), error: err ? msg(err) : null }
     return err ? { threads: out, error: msg(err) } : { threads: out }
   }
 
@@ -353,7 +387,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     const current = new Set(inbox.threads.map((t) => t.id))
     const touched = changesSince(inbox.stamp, addrSet, current)
     const fetchIds = [...new Set([...listed.keys(), ...touched, ...inbox.retry])]
-    const { map, errors } = await getThreads(fetchIds, listed)
+    const { map, errors } = await getThreads(fetchIds, listed, { background: true })
     const byId = new Map(inbox.threads.map((t) => [t.id, t]))
     const retry = new Set()
     for (const id of fetchIds) {
@@ -370,8 +404,8 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
     const out = [...byId.values()].sort(newestFirst).slice(0, cap)
     const failedSet = new Set(failed)
     const searched = new Set([...[...inbox.addrs].filter((e) => addrSet.has(e)), ...pending.filter((e) => !failedSet.has(e))])
-    inbox = { ...inbox, stamp: st, addrs: searched, retry, threads: out, at: Date.now() }
     const err = listError || errors[0]
+    inbox = { ...inbox, stamp: st, addrs: searched, retry, threads: out, at: Date.now(), error: err ? msg(err) : null }
     return err ? { threads: out, error: msg(err) } : { threads: out }
   }
 
@@ -379,7 +413,7 @@ export function createMailSync({ gmail, me, buildThread, addrsOf, warn = (...a) 
   // Gmail call, when there is one (the page paints that first, then asks for the fresh one).
   async function inboxThreads(contactEmails, cap = 100, { cachedOnly = false } = {}) {
     const emails = uniqueAddrs(contactEmails)
-    if (cachedOnly && inbox) return { threads: inbox.threads, asOf: inbox.at, cached: true }
+    if (cachedOnly && inbox) return { threads: inbox.threads, asOf: inbox.at, cached: true, ...(inbox.error ? { error: inbox.error } : {}) }
     if (emails.length === 0) return { threads: [] }
     if (!inboxFlight) {
       inboxFlight = (async () => {

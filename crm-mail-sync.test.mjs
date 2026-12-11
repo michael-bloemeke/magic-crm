@@ -5,7 +5,7 @@
 // address lines; and when Gmail refuses, the last copy is shown marked stale instead of "no emails".
 //
 // Run it:  node crm-mail-sync.test.mjs      (exits non-zero on failure)
-import { createMailSync } from './crm-mail-sync.mjs'
+import { createMailSync, createPacer } from './crm-mail-sync.mjs'
 import { buildThread } from './crm-gmail.mjs'
 
 const ME = 'michael@michaelbloemeke.com'
@@ -129,7 +129,7 @@ function fakeMailbox() {
 const box = fakeMailbox()
 const addrsOf = (payload) =>
   ['From', 'To', 'Cc'].flatMap((n) => String(payload.headers.find((h) => h.name === n)?.value || '').split(',')).map((s) => s.trim().toLowerCase()).filter((s) => s.includes('@'))
-const sync = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {} })
+const sync = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {} })
 
 // Mail before the app starts.
 box.send('t1', { from: A, to: ME, body: 'Ann one' })
@@ -260,7 +260,7 @@ console.log('\n== an Inbox build that Gmail cuts short ==')
 {
   // Seven addresses make two searches (they are searched in alphabetical order, so Ann and the five
   // fillers are the first search and Bob the second). The first is refused, as happened on 2026-12-11.
-  const fresh = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {} })
+  const fresh = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {} })
   const many = [A, 'ao1@c.com', 'ao2@c.com', 'ao3@c.com', 'ao4@c.com', 'ao5@c.com', B]
   box.failNext('list', Object.assign(new Error('Quota exceeded'), { code: 429 }))
   fresh.poke()
@@ -308,6 +308,22 @@ console.log('\n== the unread badge ==')
   box.send('t2', { from: A, to: ME, body: 'Ann, unread' })
   sync.poke()
   ok((await sync.unreadStale(st, [A])) === true, 'an email from a client makes it recount')
+}
+
+console.log('\n== Gmail\'s speed limit ==')
+{
+  // A fake clock: sleeping just moves time forward.
+  let t = 0
+  const pace = createPacer({ perSec: 150, burst: 300, reserve: 100, now: () => t, sleep: async (ms) => { t += ms } })
+  for (let i = 0; i < 12; i++) await pace(10) // a project opening: 120 units
+  ok(t === 0, 'a project opening (one search, ten downloads) goes straight through', `waited ${t} ms`)
+  t = 10_000 // a quiet spell refills the allowance
+  for (let i = 0; i < 137; i++) await pace(10, { background: true }) // a full Inbox build: 1,370 units
+  const took = t - 10_000
+  ok(took >= 7_000 && took <= 8_500, 'a full Inbox build is spread over about 7 to 8 seconds instead of one burst', `${took} ms`)
+  const before = t
+  await pace(10)
+  ok(t - before === 0, 'and a project opened right after it is not kept waiting', `waited ${t - before} ms`)
 }
 
 console.log(fails ? `\n${fails} FAILED` : '\nALL PASS')
