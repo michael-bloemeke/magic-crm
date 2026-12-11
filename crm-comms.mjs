@@ -13,8 +13,9 @@ import {
 import {
   isConnected as gmailConnected,
   credentialsPresent,
-  searchThreads,
-  inboxSearch,
+  projectMail,
+  inboxMail,
+  pokeMail,
   sendMessage,
   createDraft,
   markThreadRead,
@@ -112,8 +113,10 @@ export async function loadThreads(projectId) {
       return { connected: true, hasCredentials: true, demo: false, contacts: [], threads: [], noEmail: true }
     }
     try {
-      const threads = await searchThreads(emails)
-      return { connected: true, hasCredentials: true, demo: false, canMarkRead: hasModifyScope(), contacts: emails, threads }
+      // { threads, stale?, error?, asOf? }: when Gmail cannot be reached the last complete copy comes
+      // back marked stale, so the page shows it with a note rather than "no conversations".
+      const mail = await projectMail(emails)
+      return { connected: true, hasCredentials: true, demo: false, canMarkRead: hasModifyScope(), contacts: emails, ...mail }
     } catch (e) {
       return {
         connected: true,
@@ -140,17 +143,10 @@ export async function loadThreads(projectId) {
 // each tagged with the project it belongs to. Mail unrelated to the pipeline is
 // filtered out because we only search the active projects' contact addresses.
 //
-// A successful connected result is cached briefly: building it fetches many
-// Gmail threads, and the page re-requests on every mount, so without a cache a
-// quick nav-away-and-back would re-run the whole fetch.
-let _inboxCache = null
-let _inboxCacheTs = 0
-const INBOX_TTL_MS = 30000
-
-export async function loadInbox() {
-  if (gmailConnected() && _inboxCache && Date.now() - _inboxCacheTs < INBOX_TTL_MS) {
-    return _inboxCache
-  }
+// Since 2026-12-11 the saved copy and its refreshing live in crm-mail-sync.mjs, which re-downloads
+// only the conversations that changed. `cachedOnly` hands back the last Inbox at once (the page
+// paints that, then asks for the fresh one).
+export async function loadInbox({ cachedOnly = false } = {}) {
   const active = loadAll().projects.filter((p) => p.bucket === 'active')
 
   // email (lowercased) -> { id, client }, resolved from each project's linked contacts
@@ -178,16 +174,13 @@ export async function loadInbox() {
   }
 
   try {
-    const threads = await inboxSearch(emails)
-    const tagged = threads.map((t) => {
+    const mail = await inboxMail(emails, 100, { cachedOnly })
+    const tagged = mail.threads.map((t) => {
       const hit = (t.participants || []).map((e) => String(e).toLowerCase()).find((e) => emailToProject[e])
       return { ...t, project: hit ? emailToProject[hit] : null }
     })
-    // searchThreads already sorts newest-first; keep that order.
-    const result = { connected: true, hasCredentials: true, demo: false, canMarkRead: hasModifyScope(), count: tagged.length, threads: tagged }
-    _inboxCache = result
-    _inboxCacheTs = Date.now()
-    return result
+    // Already newest first; keep that order.
+    return { connected: true, hasCredentials: true, demo: false, canMarkRead: hasModifyScope(), ...mail, count: tagged.length, threads: tagged }
   } catch (e) {
     return { connected: true, hasCredentials: true, demo: false, count: 0, threads: [], error: String(e?.message || e) }
   }
@@ -201,8 +194,9 @@ export function draftReply({ projectId }) {
 }
 
 // Exported for crm-drafts.mjs: sending a draft from the CRM must refresh the Inbox like a reply does.
+// The change shows up in Gmail's change feed; this only makes the next request look straight away.
 export function invalidateInbox() {
-  _inboxCacheTs = 0
+  pokeMail()
 }
 
 // Mark a thread read in Gmail. Returns {ok:false, needsReconnect} if the token

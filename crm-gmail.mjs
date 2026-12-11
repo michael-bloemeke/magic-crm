@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url'
 import { google } from 'googleapis'
 import { loadAll } from './crm-data-core.mjs'
 import { resolveProjectEmails } from './crm-links.mjs'
+import { createMailSync } from './crm-mail-sync.mjs'
 
 // A time limit on EVERY Google request (Gmail, Calendar, and the token refresh in makeClient).
 // Without one, a request Google never answers waits forever. On 2026-11-27 that froze the calendar
@@ -92,6 +93,7 @@ export async function exchangeCode(code) {
   const merged = { ...prev, ...tokens }
   if (!merged.refresh_token && prev.refresh_token) merged.refresh_token = prev.refresh_token
   fs.writeFileSync(TOKEN_FILE, JSON.stringify(merged, null, 2))
+  mailSync.reset() // a reconnect may be a different mailbox: forget every saved copy
   return { ok: true }
 }
 
@@ -108,8 +110,21 @@ export function authedClient() {
   return client
 }
 
+// One Gmail client, reused until the token file changes (a refresh or a reconnect rewrites it). Making
+// a new one for every call re-read the file each time, and when the access token had expired, each
+// of several calls made at once refreshed it separately.
+let gmailClient = { mtime: -1, client: null }
 function api() {
-  return google.gmail({ version: 'v1', auth: authedClient() })
+  let mtime = 0
+  try {
+    mtime = fs.statSync(TOKEN_FILE).mtimeMs
+  } catch {
+    // no token file: authedClient() below throws "Google not connected"
+  }
+  if (!gmailClient.client || gmailClient.mtime !== mtime) {
+    gmailClient = { mtime, client: google.gmail({ version: 'v1', auth: authedClient() }) }
+  }
+  return gmailClient.client
 }
 
 let cachedEmail = null
@@ -294,94 +309,42 @@ export function buildThread(full, me) {
   }
 }
 
+// Mail is read through crm-mail-sync.mjs, which asks Gmail what changed since the last look and
+// downloads a conversation again only when it has changed (2026-12-11; the reasons are at the top of
+// that file). One instance for the whole app, so the project pages, the Inbox, the unread badge, and
+// the daily report all share the same saved copies.
+const mailSync = createMailSync({
+  gmail: api,
+  me: myEmail,
+  buildThread,
+  addrsOf: (payload) => ['From', 'To', 'Cc'].flatMap((h) => emailsFromHeader(header(payload, h))),
+  warn: (...a) => console.warn('[crm-gmail]', ...a),
+})
+
+// The CRM just changed something in Gmail (sent, read, starred, saved a draft): look for changes on
+// the next request instead of waiting out the few-second gap between looks.
+export function pokeMail() {
+  mailSync.poke()
+}
+
+// One client's latest conversations, newest first: { threads, stale?, error?, asOf? }. When Gmail
+// cannot be reached, the last complete copy comes back marked stale with the error, so the page can
+// say so instead of claiming there are no emails. Throws only when there is nothing saved to show.
+export async function projectMail(contactEmails, max = 10) {
+  const r = await mailSync.projectThreads(contactEmails, max)
+  return { ...r, threads: await tagDraftIds(r.threads) }
+}
+
+// Just the conversations (the daily report).
 export async function searchThreads(contactEmails, max = 10) {
-  const emails = (contactEmails || []).filter(Boolean)
-  if (emails.length === 0) return []
-  const me = (await myEmail()).toLowerCase()
-  const q = emails.map((e) => `from:${e} OR to:${e}`).join(' OR ')
-  const gmail = api()
-  const list = await gmail.users.threads.list({ userId: 'me', q, maxResults: max })
-  const threads = list.data.threads || []
-  const out = []
-  for (const t of threads) {
-    const full = await gmail.users.threads.get({ userId: 'me', id: t.id, format: 'full' })
-    const thread = buildThread(full, me)
-    if (thread) out.push(thread)
-  }
-  // Most-recent thread first (used by the project tab and the Inbox).
-  out.sort((a, b) => b.lastTs - a.lastTs)
-  return tagDraftIds(out)
+  return (await projectMail(contactEmails, max)).threads
 }
 
-// Run async fn over items with bounded concurrency (keeps Gmail fan-out fast
-// without firing all requests at once and tripping rate limits).
-async function mapLimit(items, limit, fn) {
-  const out = new Array(items.length)
-  let next = 0
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i], i)
-    }
-  })
-  await Promise.all(workers)
-  return out
-}
-
-// Inbox search across MANY contacts. Two costs to control: (1) Gmail silently
-// returns nothing for very long `q` strings, so addresses are batched into small
-// chunks; (2) a full thread fetch downloads every message body, so we first
-// collect candidate thread IDs cheaply (threads.list, no bodies), dedup them,
-// then fetch full bodies for a bounded number of unique threads with bounded
-// concurrency. The connected result is cached briefly by the comms layer.
-const INBOX_FETCH_CAP = 120 // hard ceiling on full-thread GETs per load (bounds quota)
-const INBOX_CONCURRENCY = 8
-
-export async function inboxSearch(contactEmails, cap = 100) {
-  const emails = Array.from(new Set((contactEmails || []).filter(Boolean)))
-  if (emails.length === 0) return []
-  const me = (await myEmail()).toLowerCase()
-  const gmail = api()
-  const CHUNK = 6 // ~6 addresses keeps each query well under Gmail's limit
-
-  // 1) Cheap pass: gather unique candidate thread IDs (threads.list returns no bodies).
-  const ids = []
-  const seen = new Set()
-  for (let i = 0; i < emails.length; i += CHUNK) {
-    const chunk = emails.slice(i, i + CHUNK)
-    const q = chunk.map((e) => `from:${e} OR to:${e}`).join(' OR ')
-    try {
-      const list = await gmail.users.threads.list({ userId: 'me', q, maxResults: 50 })
-      for (const t of list.data.threads || []) {
-        if (!seen.has(t.id)) {
-          seen.add(t.id)
-          ids.push(t.id)
-        }
-      }
-    } catch {
-      // skip a chunk that errors; the rest still load
-    }
-  }
-  if (ids.length > INBOX_FETCH_CAP) {
-    console.warn(`[crm-gmail] inbox: ${ids.length} candidate threads, fetching the most recent ${INBOX_FETCH_CAP}`)
-  }
-
-  // 2) Expensive pass: fetch full bodies for the (bounded, deduped) candidates,
-  //    in parallel with a concurrency cap.
-  const fetched = await mapLimit(ids.slice(0, INBOX_FETCH_CAP), INBOX_CONCURRENCY, async (id) => {
-    try {
-      const full = await gmail.users.threads.get({ userId: 'me', id, format: 'full' })
-      return buildThread(full, me)
-    } catch {
-      return null
-    }
-  })
-  return tagDraftIds(
-    fetched
-      .filter(Boolean)
-      .sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0))
-      .slice(0, cap),
-  )
+// Every conversation with any of these addresses, newest first, at most `cap`. Same shape as
+// projectMail. `cachedOnly` returns the last Inbox straight away when there is one.
+export async function inboxMail(contactEmails, cap = 100, opts = {}) {
+  const r = await mailSync.inboxThreads(contactEmails, cap, opts)
+  return { ...r, threads: await tagDraftIds(r.threads) }
 }
 
 // ---- Drafts: which message is which draft ----------------------------------
@@ -397,6 +360,7 @@ let draftIndex = { at: 0, map: null }
 
 export function invalidateDraftIndex() {
   draftIndex = { at: 0, map: null }
+  mailSync.poke() // a draft was saved, sent, or binned: the next request looks for it straight away
 }
 
 export async function draftIdsByMessage({ force = false } = {}) {
@@ -598,6 +562,7 @@ export async function sendMessage({ to, subject, body, html, attachments, inline
     userId: 'me',
     requestBody: threadId ? { raw, threadId } : { raw },
   })
+  mailSync.poke()
   return { ok: true, id: res.data.id }
 }
 
@@ -644,6 +609,7 @@ export async function starThread(threadId, starred) {
     id: threadId,
     requestBody: starred ? { addLabelIds: ['STARRED'] } : { removeLabelIds: ['STARRED'] },
   })
+  mailSync.poke()
   return { ok: true, threadId, starred: !!starred }
 }
 
@@ -656,6 +622,7 @@ export async function starMessage(messageId, starred) {
     id: messageId,
     requestBody: starred ? { addLabelIds: ['STARRED'] } : { removeLabelIds: ['STARRED'] },
   })
+  mailSync.poke()
   return { ok: true, messageId, starred: !!starred }
 }
 
@@ -683,6 +650,7 @@ export async function createDraft({ to, subject, body, html, attachments, inline
   // Return the THREAD as well as the draft. Sending a draft keeps its thread, so this id is what
   // later emails reply into, which is how the contract ends up in the same conversation as the
   // booking form rather than starting a new one.
+  mailSync.poke()
   return { ok: true, id: res.data.id, threadId: res.data.message?.threadId || '' }
 }
 
@@ -694,6 +662,7 @@ export async function deleteDraft(id) {
   if (!id) return { ok: false, skipped: 'no draft id' }
   try {
     await api().users.drafts.delete({ userId: 'me', id })
+    mailSync.poke()
     return { ok: true }
   } catch (e) {
     return { ok: false, error: e?.message || String(e) }
@@ -723,18 +692,17 @@ export async function deleteDraft(id) {
 // Typical cost is now ~10-30 units against the old 305, and a handful of requests against 61.
 const UNREAD_CHUNK = 10 // addresses per query; keeps each `from:(...)` well inside Gmail's limit
 
-// Short server-side cache. backgroundRefresh fires on a 20s timer AND on every focus and
-// visibility change, so without this a click back into the window costs a full round of quota for a
-// badge that cannot meaningfully have changed. Unread is derived live from Gmail and is not stored,
-// so a slightly stale count self-corrects on the next pass; that is already how the bell behaves.
-const UNREAD_TTL_MS = 60_000
-let unreadCache = { at: 0, counts: null }
+// Saved between passes. backgroundRefresh fires on a 20s timer AND on every focus and visibility
+// change. Until 2026-12-11 the count was simply redone every minute, which kept the searches above
+// running all day and helped use up Gmail's per-minute allowance (see crm-mail-sync.mjs). Now it is
+// redone only when the change feed shows a change involving a client (a new email, one read or
+// starred), or after UNREAD_MAX_AGE_MS as a safety net. A count that came back incomplete (a search
+// refused) is retried after a minute instead.
+const UNREAD_MAX_AGE_MS = 15 * 60_000
+const UNREAD_RETRY_MS = 60_000
+let unreadCache = { until: 0, counts: null, stamp: null, key: '', partial: false }
 
 export async function unreadByProject({ force = false } = {}) {
-  if (!force && unreadCache.counts && Date.now() - unreadCache.at < UNREAD_TTL_MS) {
-    return unreadCache.counts
-  }
-
   // Only active projects get badges; first-wins so a contact shared with an
   // archived/completed project can't steal an active project's unread count.
   const projects = loadAll().projects.filter((p) => p.bucket === 'active')
@@ -748,9 +716,16 @@ export async function unreadByProject({ force = false } = {}) {
 
   const addresses = Object.keys(emailToId)
   if (addresses.length === 0) {
-    unreadCache = { at: Date.now(), counts: {} }
+    unreadCache = { until: 0, counts: {}, stamp: null, key: '', partial: false }
     return {}
   }
+  const key = addresses.slice().sort().join(' ')
+  const c = unreadCache
+  if (!force && c.counts && c.key === key && Date.now() < c.until) {
+    if (c.partial || !(await mailSync.unreadStale(c.stamp, addresses))) return c.counts
+  }
+  const st = mailSync.stamp()
+  let partial = false
 
   const gmail = api()
 
@@ -773,6 +748,7 @@ export async function unreadByProject({ force = false } = {}) {
       // A chunk that fails must not take the whole badge down. The rest still count, and the next
       // pass retries; a partially-low badge beats a 500 and an empty bell.
       console.warn('[crm-gmail] unread chunk failed:', e?.message || e)
+      partial = true
     }
   }
 
@@ -793,17 +769,19 @@ export async function unreadByProject({ force = false } = {}) {
       if (pid) counts[pid] = (counts[pid] || 0) + 1
     } catch (e) {
       console.warn('[crm-gmail] unread attribute failed:', e?.message || e)
+      partial = true
     }
   }
 
-  unreadCache = { at: Date.now(), counts }
+  unreadCache = { until: Date.now() + (partial ? UNREAD_RETRY_MS : UNREAD_MAX_AGE_MS), counts, stamp: st, key, partial }
   return counts
 }
 
 // Marking a thread read has to invalidate the cache, or the badge sits there for up to a minute
 // after Michael has just cleared it, which reads as the app being broken.
 export function invalidateUnreadCache() {
-  unreadCache = { at: 0, counts: null }
+  unreadCache = { ...unreadCache, until: 0 }
+  mailSync.poke()
 }
 
 // The pieces crm-drafts.mjs builds on. Kept here so there is still exactly one Gmail client, one
