@@ -120,7 +120,7 @@ import {
   TITLE as CONTRACT_TITLE,
   SIGNATURE_LINES as CONTRACT_SIGNATURE_LINES,
 } from './crm-contract-template.mjs'
-import { getAuthUrl, exchangeCode, isConnected, credentialsPresent, unreadByProject, createDraft as gmailCreateDraft, deleteDraft as gmailDeleteDraft } from './crm-gmail.mjs'
+import { getAuthUrl, exchangeCode, isConnected, credentialsPresent, unreadByProject, gmailUsage, createDraft as gmailCreateDraft, deleteDraft as gmailDeleteDraft } from './crm-gmail.mjs'
 import { listFiles, saveFile, readFile, deleteFile } from './crm-files.mjs'
 import { saveAttachment, deleteAttachment } from './crm-email-attachments.mjs'
 import { loadContacts, addContact, updateContact, deleteContact } from './crm-contacts.mjs'
@@ -2068,6 +2068,12 @@ export function crmDataPlugin() {
             res.statusCode = 500
             res.end(JSON.stringify({ error: String(e?.message || e) }))
           })
+      })
+      // What the CRM has asked of Gmail lately, in Gmail's units, and how much it refused (2026-12-11).
+      server.middlewares.use('/api/gmail/usage', (req, res, next) => {
+        if (req.method !== 'GET') return next()
+        res.setHeader('Content-Type', 'application/json')
+        res.end(JSON.stringify(gmailUsage()))
       })
       server.middlewares.use('/api/gmail/unread', (req, res, next) => {
         if (req.method !== 'GET') return next()

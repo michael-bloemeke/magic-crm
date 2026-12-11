@@ -113,6 +113,71 @@ export function authedClient() {
 // One Gmail client, reused until the token file changes (a refresh or a reconnect rewrites it). Making
 // a new one for every call re-read the file each time, and when the access token had expired, each
 // of several calls made at once refreshed it separately.
+// GMAIL USAGE METER (2026-12-11). Gmail refuses the account's requests once they cost more than its
+// per-minute allowance, and then the CRM cannot show mail at all. Every call made through api() is
+// counted here, so GET /api/gmail/usage can say what spent the allowance and whether Gmail refused.
+// Costs are Gmail's published units per call; anything not listed counts as 5.
+const UNIT = {
+  'threads.get': 10, 'threads.list': 10, 'threads.modify': 10, 'messages.get': 5, 'messages.list': 5,
+  'messages.modify': 5, 'messages.send': 100, 'messages.insert': 25, 'messages.attachments.get': 5,
+  'history.list': 2, getProfile: 1, 'drafts.list': 5, 'drafts.get': 5, 'drafts.create': 10,
+  'drafts.update': 15, 'drafts.send': 100, 'drafts.delete': 10,
+}
+const usageLog = [] // { t, op, ok, status }
+function metered(obj, path) {
+  return new Proxy(obj, {
+    get(target, prop, recv) {
+      const v = Reflect.get(target, prop, recv)
+      if (typeof prop !== 'string') return v
+      const p = path ? `${path}.${prop}` : prop
+      if (typeof v === 'function') {
+        return (...args) => {
+          const entry = { t: Date.now(), op: p, ok: true, status: 0 }
+          usageLog.push(entry)
+          if (usageLog.length > 6000) usageLog.splice(0, 1000)
+          const r = v.apply(target, args)
+          if (r && typeof r.then === 'function') {
+            r.then(null, (e) => {
+              entry.ok = false
+              entry.status = Number(e?.code || e?.status || e?.response?.status || 0)
+            })
+          }
+          return r
+        }
+      }
+      return v && typeof v === 'object' && p.split('.').length < 3 ? metered(v, p) : v
+    },
+  })
+}
+export function gmailUsage() {
+  const now = Date.now()
+  const sum = (ms) => {
+    const rows = usageLog.filter((e) => now - e.t <= ms)
+    const byOp = {}
+    let units = 0
+    let refused = 0
+    for (const e of rows) {
+      const u = UNIT[e.op] ?? 5
+      units += u
+      if (!e.ok) refused++
+      const o = (byOp[e.op] ||= { calls: 0, units: 0, refused: 0 })
+      o.calls++
+      o.units += u
+      if (!e.ok) o.refused++
+    }
+    return { calls: rows.length, units, refused, byOp }
+  }
+  // The busiest ten seconds in the last ten minutes, since Gmail averages over short spans.
+  let peak10s = 0
+  const recent = usageLog.filter((e) => now - e.t <= 600_000)
+  for (let i = 0, j = 0, u = 0; i < recent.length; i++) {
+    u += UNIT[recent[i].op] ?? 5
+    while (recent[i].t - recent[j].t > 10_000) u -= UNIT[recent[j++].op] ?? 5
+    peak10s = Math.max(peak10s, u)
+  }
+  return { lastMinute: sum(60_000), last10Minutes: sum(600_000), peakUnitsIn10s: peak10s }
+}
+
 let gmailClient = { mtime: -1, client: null }
 function api() {
   let mtime = 0
@@ -122,7 +187,8 @@ function api() {
     // no token file: authedClient() below throws "Google not connected"
   }
   if (!gmailClient.client || gmailClient.mtime !== mtime) {
-    gmailClient = { mtime, client: google.gmail({ version: 'v1', auth: authedClient() }) }
+    const g = google.gmail({ version: 'v1', auth: authedClient() })
+    gmailClient = { mtime, client: { users: metered(g.users, '') } }
   }
   return gmailClient.client
 }
