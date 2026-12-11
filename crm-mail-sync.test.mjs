@@ -129,7 +129,9 @@ function fakeMailbox() {
 const box = fakeMailbox()
 const addrsOf = (payload) =>
   ['From', 'To', 'Cc'].flatMap((n) => String(payload.headers.find((h) => h.name === n)?.value || '').split(',')).map((s) => s.trim().toLowerCase()).filter((s) => s.includes('@'))
-const sync = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {} })
+// No one-minute pause after a refusal here: these tests refuse on purpose and go straight on. The
+// pause has its own test below.
+const sync = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {}, coolDownMs: 0 })
 
 // Mail before the app starts.
 box.send('t1', { from: A, to: ME, body: 'Ann one' })
@@ -260,7 +262,7 @@ console.log('\n== an Inbox build that Gmail cuts short ==')
 {
   // Seven addresses make two searches (they are searched in alphabetical order, so Ann and the five
   // fillers are the first search and Bob the second). The first is refused, as happened on 2026-12-11.
-  const fresh = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {} })
+  const fresh = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {}, coolDownMs: 0 })
   const many = [A, 'ao1@c.com', 'ao2@c.com', 'ao3@c.com', 'ao4@c.com', 'ao5@c.com', B]
   box.failNext('list', Object.assign(new Error('Quota exceeded'), { code: 429 }))
   fresh.poke()
@@ -281,6 +283,67 @@ console.log('\n== an Inbox build that Gmail cuts short ==')
   fresh.poke()
   const p4 = await fresh.inboxThreads(many)
   ok(p4.threads.find((t) => t.id === 't2')?.messages.some((m) => m.body.includes('while a download fails')), 'and is fetched again on the next visit')
+}
+
+console.log('\n== after Gmail refuses, background work pauses ==')
+{
+  const cool = createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {} })
+  const many = [A, 'ao1@c.com', 'ao2@c.com', 'ao3@c.com', 'ao4@c.com', 'ao5@c.com', B]
+  box.failNext('list', Object.assign(new Error('Quota exceeded'), { code: 429 }))
+  box.reset()
+  cool.poke()
+  let threw = false
+  try {
+    await cool.inboxThreads(many)
+  } catch {
+    threw = true
+  }
+  ok(box.calls.list === 1 && box.calls.get === 0, 'after the first refusal the Inbox build asks Gmail nothing more', JSON.stringify(box.calls))
+  ok(threw, 'and, with nothing saved yet, says Gmail refused')
+  box.reset()
+  cool.poke()
+  const p = await cool.projectThreads([B])
+  ok(p.threads.length === 1 && box.calls.list === 1, 'a project opened meanwhile still asks Gmail itself', JSON.stringify(box.calls))
+}
+
+console.log('\n== the copy saved on disk ==')
+{
+  const disk = { data: null }
+  const store = { load: () => disk.data, save: (o) => (disk.data = o) }
+  const mk = () => createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, pace: async () => {}, store })
+  const first = mk()
+  first.poke()
+  await first.inboxThreads([A, B])
+  first.poke()
+  await first.projectThreads([A])
+  disk.data = JSON.parse(JSON.stringify(first.snapshot(), (k, v) => (v instanceof Set ? [...v] : v)))
+
+  box.send('t3', { from: B, to: ME, body: 'Bob while the app was closed' })
+  box.reset()
+  const second = mk() // the app restarts
+  second.poke()
+  const i = await second.inboxThreads([A, B])
+  ok(i.threads.length >= 3 && i.threads.find((t) => t.id === 't3')?.messages.some((m) => m.body.includes('app was closed')), 'after a restart the Inbox is there, with the email that came in meanwhile')
+  ok(box.calls.list === 0 && box.calls.get === 1, 'and only that one conversation was downloaded, no searches', JSON.stringify(box.calls))
+  box.reset()
+  second.poke()
+  const pr = await second.projectThreads([A])
+  ok(pr.threads.length >= 3 && box.calls.list === 0 && box.calls.get === 0, 'a project saved before the restart opens with no Gmail downloads', JSON.stringify(box.calls))
+
+  // A change seen but not yet applied when the copy was saved is reloaded after the restart.
+  const third = mk()
+  third.poke()
+  await third.inboxThreads([A, B])
+  box.send('t2', { from: A, to: ME, body: 'Ann just before the restart' })
+  third.poke()
+  await third.sync() // the change is seen...
+  disk.data = JSON.parse(JSON.stringify(third.snapshot(), (k, v) => (v instanceof Set ? [...v] : v))) // ...and saved before the Inbox reloads it
+  const fourth = mk()
+  fourth.poke()
+  const j = await fourth.inboxThreads([A, B])
+  ok(j.threads.find((t) => t.id === 't2')?.messages.some((m) => m.body.includes('just before the restart')), 'a change seen just before a restart is not lost')
+
+  ok(mk() && createMailSync({ gmail: () => box.gmail, me: async () => ME, buildThread, addrsOf, warn: () => {}, store: { load: () => ({ v: 1, historyId: null }), save() {} } }), 'an empty saved copy is ignored')
 }
 
 console.log('\n== Gmail forgets old history ==')

@@ -7,6 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
+import os from 'node:os'
 import crypto from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { google } from 'googleapis'
@@ -379,7 +380,28 @@ export function buildThread(full, me) {
 // downloads a conversation again only when it has changed (2026-12-11; the reasons are at the top of
 // that file). One instance for the whole app, so the project pages, the Inbox, the unread badge, and
 // the daily report all share the same saved copies.
+// The saved copy of the mail (see "the copy on disk" in crm-mail-sync.mjs). It holds email text, so it
+// lives in the Mac's own cache folder, outside the code folder that is backed up to GitHub. A test copy
+// of the server (CRM_QUIET=1) reads it but never writes it.
+const MAIL_CACHE = path.join(os.homedir(), 'Library', 'Caches', 'Bloom CRM', 'mail-cache.json')
+const mailStore = {
+  load() {
+    try {
+      return JSON.parse(fs.readFileSync(MAIL_CACHE, 'utf8'))
+    } catch {
+      return null
+    }
+  },
+  save(obj) {
+    if (process.env.CRM_QUIET === '1') return
+    fs.mkdirSync(path.dirname(MAIL_CACHE), { recursive: true, mode: 0o700 })
+    const tmp = MAIL_CACHE + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(obj), { mode: 0o600 })
+    fs.renameSync(tmp, MAIL_CACHE)
+  },
+}
 const mailSync = createMailSync({
+  store: mailStore,
   gmail: api,
   me: myEmail,
   buildThread,
