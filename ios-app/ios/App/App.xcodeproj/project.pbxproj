@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		BB0000000000000000000001 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000002 /* WidgetBridge.swift */; };
+		BB0000000000000000000014 /* PdfViewer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000015 /* PdfViewer.swift */; };
 		BB0000000000000000000004 /* BloomWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000003 /* BloomWidgets.swift */; };
 		BB0000000000000000000008 /* BloomWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB0000000000000000000007 /* BloomWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
@@ -47,6 +48,7 @@
 
 /* Begin PBXFileReference section */
 		BB0000000000000000000002 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
+		BB0000000000000000000015 /* PdfViewer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfViewer.swift; sourceTree = "<group>"; };
 		BB0000000000000000000003 /* BloomWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BloomWidgets.swift; sourceTree = "<group>"; };
 		BB0000000000000000000005 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		BB0000000000000000000006 /* BloomWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = BloomWidgets.entitlements; sourceTree = "<group>"; };
@@ -118,6 +120,7 @@
 			children = (
 				9582B6822FE993A50072D4E8 /* SceneDelegate.swift */,
 				BB0000000000000000000002 /* WidgetBridge.swift */,
+				BB0000000000000000000015 /* PdfViewer.swift */,
 				50379B222058CBB4000EE86E /* capacitor.config.json */,
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
@@ -254,6 +257,7 @@
 				504EC3081FED79650016851F /* AppDelegate.swift in Sources */,
 				9582B6832FE993A70072D4E8 /* SceneDelegate.swift in Sources */,
 				BB0000000000000000000001 /* WidgetBridge.swift in Sources */,
+				BB0000000000000000000014 /* PdfViewer.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

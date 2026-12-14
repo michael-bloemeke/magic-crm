@@ -396,6 +396,37 @@
          Numbers are tabular so the three times line up as a column of times rather than as three
          unrelated strings. */
       .dayof { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; overflow: hidden; margin-bottom: 4px; }
+      /* The gig timeline (2026-12-14), first thing on the Details tab, as at the top of Event details on
+         the Mac. Laid out by timeline-core.js and drawn by timelineCard in app.js. Every word is full ink
+         (the no-faded-text rule). .tl-card is in the light-card lists further down, so it stays white on
+         the navy ground. */
+      .tl-card { border: 1px solid var(--line); background: var(--surface); border-radius: 14px; padding: 11px 14px 12px; margin-bottom: 10px; color: var(--parchment); }
+      .tl-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+      .tl-title { font-size: 14px; font-weight: 700; color: var(--parchment); }
+      .tl-edit { margin-left: auto; border: 1px solid var(--line-strong); border-radius: 9px; padding: 5px 11px; font-size: 12.5px; font-weight: 600; color: var(--parchment); background: var(--surface); }
+      .tl-edit:active { background: var(--surface2); }
+      .tl-note { font-size: 12px; line-height: 1.4; color: var(--parchment); margin: 8px 0 0; }
+      .tl-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; margin: 0 -14px; padding: 4px 14px 2px; }
+      .tl-draw { position: relative; }
+      .tl-draw > * { position: absolute; }
+      .tl-block { display: flex; flex-direction: column; justify-content: center; overflow: hidden; border-radius: 5px; padding: 0 4px 0 5px; color: var(--parchment); }
+      .tl-side { display: flex; flex-direction: column; justify-content: center; color: var(--parchment); }
+      .tl-side-l { align-items: flex-end; text-align: right; }
+      .tl-bl { font-size: 11.5px; font-weight: 600; line-height: 14px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+      .tl-br { display: block; white-space: nowrap; font-size: 10.5px; font-weight: 500; line-height: 13px; }
+      .tl-line { left: 0; right: 0; border-radius: 999px; }
+      .tl-tick { width: 1px; height: 6px; }
+      .tl-mark { white-space: nowrap; text-align: center; font-size: 10.5px; font-weight: 600; line-height: 13px; color: var(--parchment); }
+      .tl-stem { width: 2px; border-radius: 999px; box-shadow: 0 0 0 1.5px var(--surface); }
+      .tl-moment { color: var(--parchment); }
+      .tl-mt { font-size: 11.5px; font-weight: 700; line-height: 14px; }
+      .tl-ml { font-size: 11.5px; line-height: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tl-li { font-size: 13px; color: var(--parchment); padding: 3px 0; display: flex; align-items: center; gap: 7px; }
+      .tl-dot { width: 9px; height: 9px; border-radius: 50%; flex: none; }
+      .tl-erow { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 10px; background: var(--surface); display: flex; flex-direction: column; gap: 8px; }
+      .tl-etimes { display: flex; gap: 8px; }
+      .tl-etimes > * { flex: 1; min-width: 0; }
+      .tl-etimes > .tl-rm { flex: none; color: var(--parchment); }
       .do-sec { padding: 14px; border-bottom: 1px solid var(--line); }
       .do-sec:last-child { border-bottom: 0; }
       .do-l { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.14em; color: var(--faint); }
@@ -659,7 +690,7 @@
          this sheet that paints a light background. A new card class needs adding here, or its dark text
          inherits the light-on-navy palette and vanishes. */
       :is(header.topbar, #view, #login) :is(.card, .search, .btn-ghost, .seg, .msg, .addform, .field-input,
-        .stagesel, .stat, .pagenote, .actrow, .phead, .dayof, .emailcard, .bk-gate, .pdfchip, .pdfframe,
+        .stagesel, .stat, .pagenote, .actrow, .phead, .dayof, .tl-card, .emailcard, .bk-gate, .pdfchip, .pdfframe,
         .statcard, .psection-head, .panel, .tabs, .fin-card, .fin-month, .cal-grid, .chartcard, .cal-grid, .pb-card, .box, .sb-chip, .sb-play, input, select, textarea) {
         --bg: #eef0f3; --surface: #ffffff; --surface2: #f5f7f9; --surface3: #eaedf1;
         --parchment: #14171b; --muted: #545b64; --faint: #858d97;
@@ -670,7 +701,7 @@
         color: var(--parchment);
       }
       /* Cards lift off the navy the way the Mac's do. Nested surfaces stay flat. */
-      #view :is(.card, .stat, .statcard, .phead, .dayof, .emailcard, .panel, .fin-card, .chartcard, .pb-card, .box) { box-shadow: 0 14px 30px -18px rgba(4, 8, 24, 0.75); }
+      #view :is(.card, .stat, .statcard, .phead, .dayof, .tl-card, .emailcard, .panel, .fin-card, .chartcard, .pb-card, .box) { box-shadow: 0 14px 30px -18px rgba(4, 8, 24, 0.75); }
       #view :is(.card, .stat, .statcard, .phead, .dayof, .panel, .fin-card, .chartcard, .pb-card, .box) :is(.card, .stat, .statcard, .emailcard, .box) { box-shadow: none; }
       /* A filled gold button on navy needs navy text; inside a card the accent is blue again. */
       #view .btn-gold { color: var(--ink-on-accent); }
@@ -1089,6 +1120,16 @@
       }
       @media (min-width: 1100px) {
         .prow-strip > .card, .prow-one .prow-strip > .card { flex-basis: calc(33.333% - 6px); }
+      }
+      /* ---- An iPhone held sideways (2026-12-14, Michael) ----
+         Sideways, the notch and the rounded corners sit at the left and right edges. These keep the
+         pages, the bottom tabs and the sheets clear of them. The insets are zero on an upright phone
+         and on an iPad, so nothing else moves. PDFs open in the native viewer (PdfViewer.swift). */
+      @media (orientation: landscape) {
+        #app, #ptabs, .sheet { padding-left: env(safe-area-inset-left, 0px); padding-right: env(safe-area-inset-right, 0px); }
+      }
+      @media (orientation: landscape) and (min-width: 768px) {
+        .sheet { padding-left: max(24px, env(safe-area-inset-left, 0px)); padding-right: max(24px, env(safe-area-inset-right, 0px)); }
       }
     
       /* ---- Shows: set lists and packing lists (2026-10-23) ---- */

@@ -81,10 +81,11 @@
 // the big projects list is Playbook page 00 now); homelist-core.js leaves the shell.
 // v33 (2026-12-09): the Playbook reads the real pages (the markdown the Mac copies to Supabase);
 // playbook-core.js joins the shell.
-var CACHE = 'mcrm-v33'
+// v34 (2026-12-14): the gig timeline at the top of the Details tab; timeline-core.js joins the shell.
+var CACHE = 'mcrm-v34'
 var SHELL = [
   './', './index.html', './app.js', './config.js', './supabase-data.js',
-  './manifest.webmanifest', './icon-192.png', './icon-512.png', './damask.webp', './email-templates.js', './showbuilder-core.js', './dailyreport-core.js', './playbook-core.js',
+  './manifest.webmanifest', './icon-192.png', './icon-512.png', './damask.webp', './email-templates.js', './showbuilder-core.js', './dailyreport-core.js', './playbook-core.js', './timeline-core.js',
   // Vendored supabase-js + its Node shims. Part of the shell now: the app cannot start without them,
   // and they are ours rather than a CDN's, so they belong in the offline cache like everything else.
   './vendor/supabase-js.js', './vendor/node-process.js', './vendor/node-buffer.js',

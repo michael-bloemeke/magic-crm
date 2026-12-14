@@ -162,6 +162,9 @@ function projectFromRow(p) {
     signedOff: !!p.stat_signed_off,
     leaveHomeTime: str(p.leave_home_time),
     backHomeTime: str(p.back_home_time),
+    // The evening's run of show (2026-12-14), a JSON string; timeline-core.js reads it. Drawn at the
+    // top of the Details tab, the same as the top of Event details on the Mac.
+    timeline: str(p.timeline),
     initialInquiry: str(p.initial_inquiry),
     whyArchived: str(p.why_archived),
     createdAt: str(p.created_at),
@@ -218,7 +221,7 @@ const NOTIF_LABELS = {
 export async function loadProjects() {
   const { data, error } = await sb
     .from('projects')
-    .select('id,client_name,project_name,bucket,stage_id,status,event_type,event_date,arrival_time,event_start_time,show_start_time,event_location,venue_type,indoors_or_outdoors,number_of_guests,age_of_guests,performance_style,total_fee,total_fee_text,tips,tips_method,mileage,vips,av,booking_source,event_summary,event_description,project_notes,contact_names,contact_emails,contact_phones,flags,archive_reason,why_archived,completed_date,deleted_at,activity_log,lead_date,stat_signed_off,leave_home_time,back_home_time,initial_inquiry,created_at')
+    .select('id,client_name,project_name,bucket,stage_id,status,event_type,event_date,arrival_time,event_start_time,show_start_time,event_location,venue_type,indoors_or_outdoors,number_of_guests,age_of_guests,performance_style,total_fee,total_fee_text,tips,tips_method,mileage,vips,av,booking_source,event_summary,event_description,project_notes,contact_names,contact_emails,contact_phones,flags,archive_reason,why_archived,completed_date,deleted_at,activity_log,lead_date,stat_signed_off,leave_home_time,back_home_time,timeline,initial_inquiry,created_at')
   if (error) throw error
   return (data || []).map(projectFromRow)
 }
@@ -617,6 +620,8 @@ const PROJECT_FIELD_COLUMNS = {
   leaveHomeTime: 'leave_home_time',
   backHomeTime: 'back_home_time',
   initialInquiry: 'initial_inquiry',
+  // 2026-12-14: the timeline, written whole as one JSON string by the Edit timeline sheet.
+  timeline: 'timeline',
 }
 // Numeric and boolean columns, written the way coerceFieldValue in crm-data-core.mjs writes them.
 const NUMERIC_FIELD_COLUMNS = { tips: 'tips', mileage: 'mileage' }

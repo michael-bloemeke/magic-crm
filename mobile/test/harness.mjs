@@ -46,6 +46,7 @@ src = src.replace(/import\s*\{[\s\S]*?\}\s*from\s*'\.\/supabase-data\.js'\n?/, '
          .replace("from './showbuilder-core.js'", "from '../showbuilder-core.js'")
          .replace("from './dailyreport-core.js'", "from '../dailyreport-core.js'")
          .replace("from './playbook-core.js'", "from '../playbook-core.js'")
+         .replace("from './timeline-core.js'", "from '../timeline-core.js'")
 // boot() fires on DOMContentLoaded and would go to the network; the harness drives the render
 // functions directly instead, so that listener is dropped.
 src = src.replace("document.addEventListener('DOMContentLoaded', boot)", "")
@@ -60,6 +61,8 @@ const tail = [
   "  openDailyReport, refreshTidyCal, tidyCalFor, openGigSummary,",
   "  renderPlaybook, pbGo, getPbOpen: () => PB_OPEN,",
   "  openArchiveSheet, moveToStage,",
+  "  timelineCard, timelineDrawing, openTimelineSheet,",
+  "  openFileViewer, showPdfNatively,",
   "  renderHome, openHomeSheet, goBack, homeData, getNav: () => NAV_STACK, getTab: () => TAB, getDetail: () => DETAIL_ID,",
   "  bookingTab, proposalSection, emailToProjectIndex, openNewProject,",
   "  refreshNativePushToken, registerNativePush, updatePushButton,",

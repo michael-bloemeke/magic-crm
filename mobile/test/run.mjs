@@ -1488,5 +1488,96 @@ console.log('\n== moving into a Booked stage pulls the new tasks at once (2026-1
   __app.setSnap(SNAP)
 }
 
+console.log('\n== the gig timeline at the top of the Details tab (2026-12-14) ==')
+{
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  const TLC = await import('../timeline-core.js')
+  const savedTl = PROJECT.timeline
+  // Sharita's evening, as saved by the Mac.
+  PROJECT.timeline = JSON.stringify([
+    { id: 'arrive', time: '4:15 PM', label: 'Michael and photographer arrive', kind: 'me' },
+    { id: 'cocktail', time: '5:30 PM', end: '7:00 PM', label: 'Cocktail hour (pre-function area)', kind: 'event' },
+    { id: 'mingle', time: '5:30 PM', end: '7:00 PM', label: 'Mingling mentalism', kind: 'perform' },
+    { id: 'dinner', time: '7:00 PM', end: 'about 8:35 PM', label: 'Dinner (dining room)', kind: 'event' },
+    { id: 'show', time: '8:35 PM', end: '9:05 PM', label: 'The show', kind: 'perform' },
+    { id: 'leave', time: 'about 9:55 PM', label: 'Michael leaves (estimate)', kind: 'me' },
+  ])
+  const tab = __app.detailsTab(PROJECT)
+  ok(tab.firstElementChild && tab.firstElementChild.classList.contains('tl-card'), 'the timeline is the first thing on the Details tab, as at the top of Event details on the Mac')
+  const blocks = [...tab.querySelectorAll('.tl-block')]
+  ok(blocks.length === 4, 'every stretch with an end is a block on the line (4)', blocks.length)
+  ok(tab.querySelectorAll('.tl-moment').length === 2, 'the arrival and the leaving are ticks with their words below (2)')
+  ok(tab.querySelector('.tl-moment .tl-mt').textContent === '4:15 PM' && tab.textContent.includes('Michael leaves (estimate)'), 'a moment shows its time and what happens')
+  ok(tab.textContent.includes('Mingling mentalism') && tab.textContent.includes('5:30 to 7:00 PM'), 'a block carries its name and its times')
+  // The same positions as the Mac: the phone draws exactly what timeline-core.js lays out.
+  const W = parseFloat(tab.querySelector('.tl-draw').style.width)
+  ok(W >= 680, 'a phone draws the line at least 680 pixels wide and scrolls sideways', W)
+  const L = TLC.layoutTimeline(TLC.parseTimeline(PROJECT.timeline), W)
+  const show = L.blocks.find((b) => b.entry.id === 'show')
+  const showEl = blocks.find((b) => b.textContent.startsWith('The show'))
+  ok(showEl && Math.abs(parseFloat(showEl.style.left) - show.x0) < 0.2, 'the show block sits where the shared layout puts it', showEl && showEl.style.left + ' vs ' + show.x0)
+  ok(!tab.querySelector('.tl-card .hint, .tl-card .faint, .tl-card .fin-h'), 'no faded text classes in the timeline')
+
+  // An empty project offers to build one, seeded from the times already on file.
+  const bare = { ...PROJECT, id: 'tl-bare', timeline: '', arrivalTime: '18:00', eventStartTime: '6:30 PM', showStartTime: '' }
+  const btab = __app.detailsTab(bare)
+  ok(btab.querySelector('.tl-edit').textContent === 'Build the timeline' && btab.textContent.includes('No timeline yet'), 'a project with no timeline says so and offers to build one')
+  btab.querySelector('.tl-edit').dispatchEvent(new window.Event('click')); await settle()
+  const labs = [...document.querySelectorAll('.sheet .tl-lab')].map((i) => i.value)
+  const starts = [...document.querySelectorAll('.sheet .tl-start')].map((i) => i.value)
+  ok(labs.join('|') === 'Michael arrives|Guests arrive' && starts.join('|') === '6:00 PM|6:30 PM', 'the first draft comes from Arrival and Event start, in 12-hour time', labs.join('|') + ' / ' + starts.join('|'))
+  // Add the show as a block and save.
+  ;[...document.querySelectorAll('.sheet .addbtn')].find((b) => b.textContent.includes('Add a row')).dispatchEvent(new window.Event('click')); await settle()
+  const rowsEls = [...document.querySelectorAll('.sheet .tl-erow')]
+  const last = rowsEls[rowsEls.length - 1]
+  const set = (sel, v) => { const i = last.querySelector(sel); i.value = v; i.dispatchEvent(new window.Event(i.tagName === 'SELECT' ? 'change' : 'input')); i.dispatchEvent(new window.Event('blur')) }
+  set('.tl-lab', 'The show'); set('.tl-start', '20:00'); set('.tl-end', '8:45pm'); set('.tl-kind', 'perform')
+  ok(last.querySelector('.tl-start').value === '8:00 PM' && last.querySelector('.tl-end').value === '8:45 PM', 'typed times are tidied to 12-hour on the way out of the box')
+  CALLS.length = 0
+  ;[...document.querySelectorAll('.sheet .btn-gold')].find((b) => b.textContent === 'Save timeline').dispatchEvent(new window.Event('click')); await settle(); await settle()
+  const w = CALLS.find((c) => c.name === 'updateProjectField')
+  const savedRows = w ? JSON.parse(w.args[2]) : []
+  ok(w && w.args[0] === 'tl-bare' && w.args[1] === 'timeline', 'saving writes the whole timeline to the timeline field', JSON.stringify(w && w.args.slice(0, 2)))
+  ok(savedRows.map((r) => r.label).join('|') === 'Michael arrives|Guests arrive|The show' && savedRows[2].end === '8:45 PM' && savedRows[2].kind === 'perform' && !('end' in savedRows[0]), 'saved in time order, a block keeps its end, a moment has none', w && w.args[2])
+  ok(!document.querySelector('.sheet .tl-erow'), 'the sheet closes after saving')
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  PROJECT.timeline = savedTl
+}
+
+console.log('\n== PDFs open in the iPhone\'s own viewer, fitted to the screen (2026-12-14) ==')
+{
+  // Michael: general.pdf opened wider than the phone in the in-page sheet. On the phone a PDF now goes
+  // to the native PdfViewer plugin; the sheet is only the fallback.
+  const saved = window.Capacitor
+  const sheets = () => document.querySelectorAll('.sheet.pdfsheet').length
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  const shown = []
+  window.Capacitor = { isNativePlatform: () => true, isPluginAvailable: (n) => n === 'PdfViewer', Plugins: { PdfViewer: {
+    show: (o) => { shown.push(o); return Promise.resolve() },
+  } } }
+  __app.openFileViewer('general.pdf', 'https://example.test/signed/general.pdf', true); await settle()
+  ok(shown.length === 1 && shown[0].title === 'general.pdf' && shown[0].url === 'https://example.test/signed/general.pdf', 'a PDF on the Files page goes to the native viewer with its name and link', JSON.stringify(shown))
+  ok(sheets() === 0, 'and the too-wide in-page sheet does not open')
+  __app.openFileViewer('Review Table Card.png', 'https://example.test/signed/card.png', false); await settle()
+  ok(shown.length === 1 && sheets() === 1, 'a file that is not a PDF still opens the sheet')
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  // A build whose native side has no viewer: the plugin call is "not implemented", so the sheet opens.
+  window.Capacitor.Plugins.PdfViewer.show = () => Promise.reject(Object.assign(new Error('"PdfViewer" plugin is not implemented on ios'), { code: 'UNIMPLEMENTED' }))
+  __app.openFileViewer('show.pdf', 'https://example.test/signed/show.pdf', true); await settle()
+  ok(sheets() === 1 && document.querySelector('.sheet .pdfframe') && document.querySelector('.sheet .pdfframe').src.endsWith('/show.pdf'), 'with no native viewer, the PDF falls back to the sheet')
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  // A real failure (say, a dead link) is reported, not hidden behind the sheet.
+  window.Capacitor.Plugins.PdfViewer.show = () => Promise.reject(new Error('Could not download the PDF (status 400).'))
+  __app.openFileViewer('mingling.pdf', 'https://example.test/signed/mingling.pdf', true); await settle()
+  ok(sheets() === 0 && /status 400/.test(document.querySelector('#toast') ? document.querySelector('#toast').textContent : ''), 'a download error shows as a message', document.querySelector('#toast') && document.querySelector('#toast').textContent)
+  // In a browser (no native shell) nothing changes: the sheet, as before.
+  window.Capacitor = undefined
+  __app.openFileViewer('general.pdf', 'https://example.test/signed/general.pdf', true); await settle()
+  ok(sheets() === 1, 'outside the iPhone app a PDF still opens in the sheet')
+  ok((await __app.showPdfNatively('x.pdf', { url: 'https://example.test/x.pdf' })) === false, 'showPdfNatively says false when there is no native viewer')
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  window.Capacitor = saved
+}
+
 console.log('\n' + (fails ? 'FAILURES: ' + fails : 'ALL PASS'))
 process.exit(fails ? 1 : 0)

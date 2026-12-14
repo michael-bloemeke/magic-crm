@@ -117,9 +117,11 @@ public class WidgetBridgePlugin: CAPPlugin, CAPBridgedPlugin {
     }
 }
 
-// The app's root view controller: Capacitor's, plus this app's own plugin.
+// The app's root view controller: Capacitor's, plus this app's own plugins (the widgets' bridge, and
+// since 2026-12-14 the full-screen PDF viewer in PdfViewer.swift).
 class BloomBridgeViewController: CAPBridgeViewController {
     override open func capacitorDidLoad() {
         bridge?.registerPluginInstance(WidgetBridgePlugin())
+        bridge?.registerPluginInstance(PdfViewerPlugin())
     }
 }

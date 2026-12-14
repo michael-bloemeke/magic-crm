@@ -20,6 +20,8 @@ import {
 } from '../showbuilder-core.js'
 // The daily report (2026-11-11): what is on it and the page itself, shared with the Mac.
 import * as DR from '../dailyreport-core.js'
+// The gig's timeline (2026-12-14): parsing and the whole layout, shared with the Mac.
+import * as TL from '../timeline-core.js'
 import { TEMPLATE_GROUPS } from '../email-templates.js'
 
 var SNAP = null
@@ -1474,8 +1476,232 @@ function submittedSection(p) {
 // have not filled is the thing you most need to see, and a list that silently omits them cannot
 // tell you what is missing. Editing stays behind a button: twenty live inputs on a phone is a
 // minefield of accidental edits.
+// ---- the timeline ----
+//
+// The evening's run of show (Michael, 2026-12-14, phone added the same day: "Yes, add it to the phone
+// app"). The same drawing as the top of Event details on the Mac, laid out by the same file
+// (timeline-core.js), so the two can never disagree: blocks sitting on one line for anything that
+// lasts, a tick with its words hanging below for a one-time moment, and a small time under the line
+// wherever a block starts or stops. No colour key (Michael: "I really don't need a key").
+//
+// A phone is narrower than an evening. Squeezed to 340 pixels, a 30-minute show is a sliver with no
+// room for its words, so the line is drawn at 2.4 pixels a minute (never under 680, the width the
+// emailed version was tuned at) and scrolls sideways. Tapping a block says its name and times, for one cut short.
+// Text is full ink throughout (the no-faded-text rule).
+var TL_COLOR = { me: 'var(--green)', perform: 'var(--brass)', event: 'var(--amber)' }
+var TL_LINE = 'color-mix(in oklab, var(--parchment) 45%, var(--surface))'
+
+function timelineCard(p) {
+  var entries = TL.parseTimeline(p.timeline)
+  var card = el('<div class="tl-card"><div class="tl-head"><div class="tl-title">Timeline</div></div><div class="tl-body"></div></div>')
+  var btn = el('<button class="tl-edit"></button>')
+  btn.textContent = entries.length ? 'Edit' : 'Build the timeline'
+  btn.addEventListener('click', function () { openTimelineSheet(p) })
+  card.querySelector('.tl-head').appendChild(btn)
+  var body = card.querySelector('.tl-body')
+  if (!entries.length) {
+    body.appendChild(el('<p class="tl-note">No timeline yet. Build the timeline to lay out the evening from your arrival to when you leave.</p>'))
+    return card
+  }
+  var placed = TL.placeEntries(TL.sortEntries(entries))
+  var timed = placed.filter(function (e) { return e.start != null })
+  var untimed = placed.filter(function (e) { return e.start == null })
+  if (!timed.length) {
+    // Nothing readable to put on a line yet ("TBD", "after dinner"): list them instead.
+    placed.forEach(function (e) {
+      body.appendChild(el('<div class="tl-li"><span class="tl-dot" style="background:' + TL_COLOR[e.kind] + '"></span><b>' + esc(e.time || 'No time yet') + '</b> ' + esc(e.label) + '</div>'))
+    })
+    return card
+  }
+  // The card's inside width on this screen: the page has 14px either side (main, capped at 880 wide on
+  // an iPad), the card 14px plus a border. Measured for real once the card is on screen (below).
+  var avail = Math.max(240, Math.min(880, document.documentElement.clientWidth || window.innerWidth || 390) - 58)
+  // 2.4 pixels a minute gives a 30-minute show room for its own words inside the block (Michael wants
+  // a short block's words inside it), at the cost of a little more swiping.
+  var want = Math.min(1400, Math.max(680, Math.round(TL.timelineSpan(entries) * 2.4)))
+  var W = Math.max(avail, want)
+  var scroller = el('<div class="tl-scroll"></div>')
+  scroller.appendChild(timelineDrawing(entries, W))
+  body.appendChild(scroller)
+  var swipe = el('<p class="tl-note">Swipe the line sideways to see the whole evening.</p>')
+  if (W > avail) body.appendChild(swipe)
+  // On a screen wider than the evening needs (an iPad), fill the card exactly rather than leave a
+  // sliver to scroll.
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(function () {
+    var real = scroller.clientWidth - 28
+    if (real > want && Math.abs(real - W) > 1) {
+      scroller.innerHTML = ''
+      scroller.appendChild(timelineDrawing(entries, real))
+      swipe.remove()
+    }
+  })
+  if (untimed.length) {
+    body.appendChild(el('<p class="tl-note"><b>No time yet:</b> ' + esc(untimed.map(function (e) { return e.label }).join(', ')) + '</p>'))
+  }
+  return card
+}
+
+// The line itself, from TL.layoutTimeline: the same positions, sizes and rules as the Mac's
+// EventTimeline.tsx (TimelineLine), written as positioned divs.
+function timelineDrawing(entries, width) {
+  var L = TL.layoutTimeline(entries, width)
+  var box = el('<div class="tl-draw"></div>')
+  if (!L) return box
+  box.style.width = width + 'px'
+  box.style.height = L.height + 'px'
+  var lineY = L.lineY, laneH = L.laneH
+  var underLine = lineY + TL.LAYOUT.line
+  var px = function (n) { return Math.round(n * 10) / 10 + 'px' }
+  var words = function (b) {
+    var h = '<span class="tl-bl">' + esc(b.entry.label) + '</span>'
+    b.lines.forEach(function (line) { h += '<span class="tl-br">' + esc(line) + '</span>' })
+    return h
+  }
+
+  L.blocks.forEach(function (b) {
+    var color = TL_COLOR[b.entry.kind]
+    var top = lineY - laneH - b.lane * (laneH + TL.LAYOUT.laneGap)
+    var blk = el('<div class="tl-block"></div>')
+    blk.style.cssText = 'left:' + px(b.x0) + ';width:' + px(Math.max(4, b.x1 - b.x0 - 1)) + ';top:' + px(top) + ';height:' + px(laneH) +
+      ';background:color-mix(in oklab, ' + color + ' 20%, var(--surface));border-left:3px solid ' + color
+    if (b.text === 'inside' || b.text === 'wrap') blk.innerHTML = words(b)
+    var say = function () { toast(b.entry.label + ': ' + b.range) }
+    blk.addEventListener('click', say)
+    box.appendChild(blk)
+    if (b.text === 'right' || b.text === 'left') {
+      var side = el('<div class="tl-side' + (b.text === 'left' ? ' tl-side-l' : '') + '"></div>')
+      side.style.cssText = 'left:' + px(b.text === 'right' ? b.x1 + 4 : b.x0 - 4 - b.textW) + ';width:' + px(b.textW) + ';top:' + px(top) + ';height:' + px(laneH)
+      side.innerHTML = words(b)
+      side.addEventListener('click', say)
+      box.appendChild(side)
+    }
+  })
+
+  var line = el('<div class="tl-line"></div>')
+  line.style.cssText = 'top:' + px(lineY) + ';height:' + px(TL.LAYOUT.line) + ';background:' + TL_LINE
+  box.appendChild(line)
+
+  L.marks.forEach(function (m) {
+    if (m.tick) {
+      var tick = el('<span class="tl-tick"></span>')
+      tick.style.cssText = 'left:' + px(Math.min(m.x, width - 1)) + ';top:' + px(underLine) + ';background:' + TL_LINE
+      box.appendChild(tick)
+    }
+    if (m.show) {
+      var mt = el('<span class="tl-mark"></span>')
+      mt.textContent = m.text
+      mt.style.cssText = 'left:' + px(m.left) + ';width:' + px(m.w) + ';top:' + px(underLine + 7)
+      box.appendChild(mt)
+    }
+  })
+
+  L.moments.forEach(function (m) {
+    var color = TL_COLOR[m.entry.kind]
+    var top = underLine + TL.LAYOUT.markRow + m.row * TL.LAYOUT.momentRow
+    var stem = el('<span class="tl-stem"></span>')
+    stem.style.cssText = 'left:' + px(m.x - 1) + ';top:' + px(lineY - 7) + ';height:' + px(top + 31 - (lineY - 7)) + ';background:' + color
+    box.appendChild(stem)
+    var lab = el('<div class="tl-moment' + (m.side === 'left' ? ' tl-side-l' : '') + '"><div class="tl-mt"></div><div class="tl-ml"></div></div>')
+    lab.querySelector('.tl-mt').textContent = m.time
+    lab.querySelector('.tl-ml').textContent = m.entry.label
+    lab.style.cssText = 'left:' + px(m.side === 'right' ? m.x + 6 : m.x - 6 - m.w) + ';top:' + px(top + 2) + ';width:' + px(m.w)
+    box.appendChild(lab)
+  })
+  return box
+}
+
+// A first draft from the fields already on the project, so a new timeline never starts blank. The
+// same three rows the Mac seeds (EventTimeline.tsx, seedFromProject).
+function timelineSeed(p) {
+  var rows = []
+  var add = function (time, label, kind) {
+    var t = to12h(time || '').trim()
+    if (t) rows.push({ id: TL.newEntryId(), time: TL.tidyTime(t), label: label, kind: kind })
+  }
+  add(p.arrivalTime, 'Michael arrives', 'me')
+  add(p.eventStartTime, 'Guests arrive', 'event')
+  add(p.showStartTime, 'Michael starts performing', 'perform')
+  if (!rows.length) rows.push({ id: TL.newEntryId(), time: '', label: '', kind: 'me' })
+  return TL.sortEntries(rows)
+}
+
+// The editor: one card per moment or stretch, stacked for a phone (what happens, then start and end,
+// then the colour). Saved whole, in time order, the way the Mac's editor saves it.
+function openTimelineSheet(p) {
+  var cur = TL.parseTimeline(p.timeline)
+  var rows = (cur.length ? cur : timelineSeed(p)).map(function (e) { return Object.assign({}, e, { end: e.end || '' }) })
+  var sh = makeSheet('Timeline', true)
+  sh.body.appendChild(el('<p class="tl-note" style="margin:0 0 12px">Leave End empty for a one-time moment (arrival, leaving): it shows as a tick on the line. Give a row an end time for anything that lasts (mingling, dinner, the show): it shows as a block.</p>'))
+  var list = el('<div></div>')
+  sh.body.appendChild(list)
+
+  var draw = function () {
+    list.innerHTML = ''
+    rows.forEach(function (r) {
+      var row = el(
+        '<div class="tl-erow">' +
+          '<input class="field-input tl-lab" placeholder="What happens">' +
+          '<div class="tl-etimes"><input class="field-input tl-start" placeholder="Start, e.g. 5:30 PM" autocapitalize="off"><input class="field-input tl-end" placeholder="End (optional)" autocapitalize="off"></div>' +
+          '<div class="tl-etimes"><select class="field-input tl-kind"></select><button class="btn-ghost tl-rm">Remove</button></div>' +
+        '</div>'
+      )
+      var lab = row.querySelector('.tl-lab'), st = row.querySelector('.tl-start'), en = row.querySelector('.tl-end'), kd = row.querySelector('.tl-kind')
+      TL.KIND_ORDER.forEach(function (k) {
+        var o = document.createElement('option')
+        o.value = k
+        o.textContent = TL.KIND_LABEL[k]
+        kd.appendChild(o)
+      })
+      lab.value = r.label; st.value = r.time; en.value = r.end; kd.value = r.kind
+      lab.addEventListener('input', function () { r.label = lab.value })
+      st.addEventListener('input', function () { r.time = st.value })
+      en.addEventListener('input', function () { r.end = en.value })
+      st.addEventListener('blur', function () { st.value = r.time = TL.tidyTime(st.value) })
+      en.addEventListener('blur', function () { en.value = r.end = TL.tidyTime(en.value) })
+      kd.addEventListener('change', function () { r.kind = kd.value })
+      row.querySelector('.tl-rm').addEventListener('click', function () {
+        rows = rows.filter(function (x) { return x !== r })
+        draw()
+      })
+      list.appendChild(row)
+    })
+  }
+  draw()
+
+  var add = el('<button class="addbtn" style="margin-top:4px">+ Add a row</button>')
+  add.addEventListener('click', function () {
+    rows.push({ id: TL.newEntryId(), time: '', end: '', label: '', kind: 'event' })
+    draw()
+    var labs = list.querySelectorAll('.tl-lab')
+    if (labs.length) labs[labs.length - 1].focus()
+  })
+  sh.body.appendChild(add)
+
+  var save = el('<button class="btn-gold" style="width:100%;margin-top:16px">Save timeline</button>')
+  save.addEventListener('click', function () {
+    var clean = rows
+      .filter(function (r) { return String(r.label || '').trim() })
+      .map(function (r) {
+        var e = { id: r.id, time: TL.tidyTime(r.time || ''), label: r.label.trim(), kind: r.kind }
+        var end = TL.tidyTime(r.end || '')
+        if (end) e.end = end
+        return e
+      })
+    var json = TL.serializeTimeline(TL.sortEntries(clean))
+    save.disabled = true
+    doWrite(updateProjectField(p.id, 'timeline', json), 'Timeline saved', function (r) {
+      p.timeline = r.value == null ? '' : String(r.value)
+      sh.close()
+      renderDetail(p.id, true)
+    }).catch(function () { save.disabled = false })
+  })
+  sh.body.appendChild(save)
+}
+
 function detailsTab(p) {
   var wrap = el('<div></div>')
+  // The timeline first, as at the very top of Event details on the Mac (Michael, 2026-12-14).
+  wrap.appendChild(timelineCard(p))
   wrap.appendChild(dayOfCard(p))
   wrap.appendChild(submittedSection(p))
   wrap.appendChild(sectionLabel('Everything else'))
@@ -1846,6 +2072,15 @@ function openPdfPreview(p) {
   toast('Building the agreement…')
   agreementPdfUrl(p.id)
     .then(function (url) {
+      // The iPhone's own viewer first (fits the screen width; see showPdfNatively). The agreement is
+      // a blob: link the native side cannot read, so it gets the bytes.
+      if (!nativePdfViewer()) return url
+      return blobToBase64(url)
+        .then(function (b64) { return showPdfNatively('Agreement', { base64: b64 }) })
+        .then(function (shown) { if (!shown) return url; URL.revokeObjectURL(url); return null })
+    })
+    .then(function (url) {
+      if (!url) return
       var sheet = el('<div class="sheet pdfsheet"><div class="sheet-card pdfcard"></div></div>')
       var card = sheet.querySelector('.sheet-card')
       var close = function () { sheet.remove(); URL.revokeObjectURL(url) }
@@ -1866,6 +2101,17 @@ function openPdfPreview(p) {
       document.body.appendChild(sheet)
     })
     .catch(function (e) { toast(e.message || 'Could not build the agreement', 'err') })
+}
+// A blob: link's bytes as base64 (no "data:...," prefix), for the native PDF viewer.
+function blobToBase64(url) {
+  return fetch(url).then(function (r) { return r.blob() }).then(function (b) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader()
+      fr.onload = function () { resolve(String(fr.result).split(',')[1] || '') }
+      fr.onerror = function () { reject(fr.error || new Error('Could not read the agreement')) }
+      fr.readAsDataURL(b)
+    })
+  })
 }
 
 // Remembered so a label can be shown without another round-trip.
@@ -8267,7 +8513,36 @@ function fileSize(n) {
   if (n < 1024 * 1024) return Math.round(n / 1024) + ' KB'
   return (n / 1024 / 1024).toFixed(1) + ' MB'
 }
+// PDFs open in the iPhone's own full-screen viewer (ios-app/ios/App/App/PdfViewer.swift, 2026-12-14).
+// Michael: in the sheet below, a PDF drew at its full 8.5-inch width, wider than the phone, so he had
+// to drag it around to read it. The native viewer fits each page to the screen width, scrolls up and
+// down only, and turns sideways. The sheet stays as the fallback for a build without the viewer.
+function nativePdfViewer() {
+  var C = window.Capacitor
+  if (!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.PdfViewer) return null
+  if (C.isPluginAvailable && !C.isPluginAvailable('PdfViewer')) return null
+  return C.Plugins.PdfViewer
+}
+function pdfViewerMissing(e) {
+  return !!e && (e.code === 'UNIMPLEMENTED' || /not implemented/i.test(e.message || ''))
+}
+// Resolves true when the native viewer took the PDF, false when there is no viewer (use the sheet).
+function showPdfNatively(title, src) {
+  var viewer = nativePdfViewer()
+  if (!viewer) return Promise.resolve(false)
+  return viewer.show(Object.assign({ title: title }, src)).then(function () { return true }, function (e) {
+    if (pdfViewerMissing(e)) return false
+    throw e
+  })
+}
 function openFileViewer(title, url, isPdf) {
+  if (!isPdf || !nativePdfViewer()) { openFileSheet(title, url, isPdf); return }
+  toast('Opening ' + title + '…')
+  showPdfNatively(title, { url: url })
+    .then(function (shown) { if (!shown) openFileSheet(title, url, isPdf) })
+    .catch(function (e) { toast((e && e.message) || 'Could not open the PDF', 'err') })
+}
+function openFileSheet(title, url, isPdf) {
   var sheet = el('<div class="sheet pdfsheet"><div class="sheet-card pdfcard"></div></div>')
   var card = sheet.querySelector('.sheet-card')
   var close = function () { sheet.remove() }
@@ -9454,6 +9729,8 @@ export const __app = {
   openDailyReport, refreshTidyCal, tidyCalFor, openGigSummary,
   renderPlaybook, pbGo, getPbOpen: () => PB_OPEN,
   openArchiveSheet, moveToStage,
+  timelineCard, timelineDrawing, openTimelineSheet,
+  openFileViewer, showPdfNatively,
   renderHome, openHomeSheet, goBack, homeData, getNav: () => NAV_STACK, getTab: () => TAB, getDetail: () => DETAIL_ID,
   bookingTab, proposalSection, emailToProjectIndex, openNewProject,
   refreshNativePushToken, registerNativePush, updatePushButton,
