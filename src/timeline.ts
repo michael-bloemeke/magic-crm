@@ -104,11 +104,13 @@ export function tidyTime(value: string): string {
 
 export type PlacedEntry = TimelineEntry & { start: number | null; stop: number | null }
 
-// Put every entry on one clock. A gig that runs past midnight keeps going forward: any time more than
-// three hours earlier than the first readable time is taken as the next day.
+// Put every entry on one clock. A gig that runs past midnight keeps going forward: when anything
+// happens in the afternoon or evening, a time before 6:00 AM is taken as the next day. (Not "earlier
+// than the first row", because rows are not always in order yet.)
 export function placeEntries(entries: TimelineEntry[]): PlacedEntry[] {
-  const first = entries.map((e) => parseMinutes(e.time)).find((n) => n != null) ?? null
-  const fwd = (n: number | null) => (n == null || first == null ? n : n < first - 180 ? n + 1440 : n)
+  const all = entries.flatMap((e) => [parseMinutes(e.time), parseMinutes(e.end)]).filter((n): n is number => n != null)
+  const evening = all.some((n) => n >= 720)
+  const fwd = (n: number | null) => (n != null && evening && n < 360 ? n + 1440 : n)
   return entries.map((e) => {
     const start = fwd(parseMinutes(e.time))
     let stop = fwd(parseMinutes(e.end))

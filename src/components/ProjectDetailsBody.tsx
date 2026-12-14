@@ -14,6 +14,7 @@ import { ContactCard } from './ContactCard'
 import { ProjectNotesPanel } from './ProjectNotesPanel'
 import { InitialInquiryModal } from './InitialInquiryModal'
 import { CalendarInviteCard } from './CalendarInviteCard'
+import { EventTimeline } from './EventTimeline'
 import { contactsForProject } from '../contacts'
 import { evalNumberFormula } from '../calc'
 
@@ -242,6 +243,9 @@ export function ProjectDetailsBody({
           The "Initial inquiry" button moved here when the Communication section was removed; it's
           how the client first got in touch, which belongs with the event facts. */}
       <DetailSection title="Event details" alert={missingCount > 0} alertNote={missingNote}>
+        {/* The run of show, first thing in the box (Michael, 2026-12-14): a horizontal line from his
+            arrival or the guests', whichever is first, to when he leaves. See EventTimeline. */}
+        <EventTimeline key={project.id} project={project} onSave={save('timeline')} />
         <button
           type="button"
           onClick={() => setInquiryOpen(true)}

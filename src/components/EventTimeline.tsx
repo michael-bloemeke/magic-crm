@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { type Project } from '../pipeline'
 import { to12h } from '../format'
 import {
@@ -27,8 +27,8 @@ const KIND_ORDER: TimelineKind[] = ['me', 'perform', 'event']
 
 export function EventTimeline({ project, onSave }: { project: Project; onSave: (value: string) => void }) {
   const entries = useMemo(() => parseTimeline(project.timeline), [project.timeline])
+  // The parent keys this by project id, so switching projects always leaves edit mode.
   const [editing, setEditing] = useState(false)
-  useEffect(() => setEditing(false), [project.id])
 
   const kindsUsed = KIND_ORDER.filter((k) => entries.some((e) => e.kind === k))
 
