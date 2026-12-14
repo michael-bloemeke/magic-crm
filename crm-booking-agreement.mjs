@@ -322,6 +322,11 @@ export async function autoInvoice(projectId) {
 //
 // Cheap by construction: only projects that have an invoice sent and not yet marked paid are asked
 // about, which is a handful at most and usually none.
+// An invoice QuickBooks will not return (deleted, voided, or a stale id) used to be asked about again
+// every 2 minutes forever. After a failure it now waits an hour before the next try.
+const PAID_CHECK_RETRY_MS = 60 * 60 * 1000
+const paidCheckFailedAt = new Map()
+
 export async function refreshPaidInvoices() {
   if (!(await qbConnected())) return { checked: 0, paid: 0 }
   let invoices = {}
@@ -337,8 +342,11 @@ export async function refreshPaidInvoices() {
 
   let paid = 0
   for (const projectId of outstanding) {
+    const failedAt = paidCheckFailedAt.get(projectId)
+    if (failedAt && Date.now() - failedAt < PAID_CHECK_RETRY_MS) continue
     try {
       const updated = await refreshInvoiceStatus(projectId)
+      paidCheckFailedAt.delete(projectId)
       if (updated?.paidAt) {
         paid += 1
         console.log(`[booking-agreement] invoice for ${projectId} is now PAID.`)
@@ -350,6 +358,7 @@ export async function refreshPaidInvoices() {
       }
     } catch (e) {
       // One unreachable invoice must not stop the rest.
+      paidCheckFailedAt.set(projectId, Date.now())
       console.error(`[booking-agreement] could not refresh the invoice for ${projectId}:`, e?.message || e)
     }
   }

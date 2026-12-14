@@ -194,6 +194,18 @@ export function crmDataPlugin() {
       // loadStructure) serves from the in-memory cache, so prime it ONCE before handling requests.
       // Under files this is a no-op. If it throws (bad creds/network), fail loudly at startup.
       let cacheRefreshTimer = null
+      // A TEST copy (CRM_QUIET=1, see below) checks for changes once a minute instead of every 15
+      // seconds, and shuts itself down after 3 hours. On December 13, 2026 the database log showed
+      // about 17 copies checking at once (68 checks a minute instead of 4), each reloading every table
+      // on every change, all from this Mac. Forgotten test copies were the likely cause.
+      const testCopy = process.env.CRM_QUIET === '1'
+      if (testCopy) {
+        const life = setTimeout(() => {
+          console.log('[crm-data] test copy has run for 3 hours, shutting down.')
+          process.exit(0)
+        }, 3 * 60 * 60 * 1000)
+        life.unref()
+      }
       if (CRM_STORE === 'supabase') {
         await initStore()
         console.log('[crm-data] Supabase store initialized (CRM_STORE=supabase).')
@@ -226,7 +238,7 @@ export function crmDataPlugin() {
           } finally {
             refreshing = false
           }
-        }, 15 * 1000)
+        }, (testCopy ? 60 : 15) * 1000)
       }
       // CRM_QUIET=1 runs a TEST copy of the server (another port, for Claude to check screens in a
       // headless browser) with every background job switched off: no contract publish, no git

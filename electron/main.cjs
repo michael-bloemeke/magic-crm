@@ -238,7 +238,8 @@ app.whenReady().then(async () => {
         encodeURIComponent(
           '<body style="font-family:-apple-system,sans-serif;background:#eef0f3;color:#14171b;padding:48px;line-height:1.6">' +
             "<h2>Couldn't start the Bloom CRM server.</h2>" +
-            '<p>Make sure node22 is installed at ~/.local/node22 and try again, or start it with the “Open Bloom CRM.command”.</p></body>',
+            '<p>The most likely reason is that the online database (Supabase) is not answering. Wait a few minutes, then quit and reopen Bloom CRM.</p>' +
+            '<p>If it keeps happening, check that node22 is installed at ~/.local/node22, or start it with the “Open Bloom CRM.command”.</p></body>',
         ),
     )
   }

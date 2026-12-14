@@ -38,10 +38,22 @@ function resolveStore() {
 export const CRM_STORE = resolveStore()
 
 let _sb = null
+// Every database request gives up after 60 seconds. Without a limit, a request to a database that
+// has stopped answering waits forever: on December 14, 2026 the app sat on its first load with no
+// error at all, and a hung request would also freeze the 15-second refresh for good (it skips a tick
+// while the previous one is still running).
+const REQUEST_TIMEOUT_MS = 60 * 1000
+function fetchWithTimeout(input, init = {}) {
+  const limit = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+  const signal = init.signal ? AbortSignal.any([init.signal, limit]) : limit
+  return fetch(input, { ...init, signal })
+}
+
 export function sb() {
   if (!_sb) {
     _sb = createClient(creds.url, creds.secretKey, {
       auth: { persistSession: false, autoRefreshToken: false },
+      global: { fetch: fetchWithTimeout },
     })
   }
   return _sb

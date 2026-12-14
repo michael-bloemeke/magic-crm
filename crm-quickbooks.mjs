@@ -58,16 +58,32 @@ function apiBase(env) {
 // and secret still come from the local credentials file on this side, because the Mac is where they
 // are entered.
 
-async function readToken() {
+// The row is read through a one-minute memory cache. Without it, every QuickBooks call read the row
+// again: the paid-invoice check (every 2 minutes) made about 97 reads per pass, roughly 3,000 an hour,
+// and on December 12 and 13, 2026 that load (with other things) used up the database's disk allowance
+// and took the whole CRM down. An access token lasts an hour, so a minute-old copy is always safe to
+// use; freshToken() re-reads the row before it ever refreshes, so a rotation made by the cloud
+// function is never missed. Writes and disconnects clear the cache.
+const TOKEN_CACHE_MS = 60 * 1000
+let tokenCache = { at: 0, value: null }
+function clearTokenCache() {
+  tokenCache = { at: 0, value: null }
+}
+
+async function readToken({ fresh = false } = {}) {
   if (CRM_STORE === 'supabase') {
+    if (!fresh && tokenCache.at && Date.now() - tokenCache.at < TOKEN_CACHE_MS) return tokenCache.value
     const { data, error } = await sb()
       .from('quickbooks_config')
       .select('realm_id, refresh_token, access_token, access_expires_at')
       .eq('id', 1)
       .maybeSingle()
-    if (error || !data) return null
-    if (!data.refresh_token || !data.realm_id) return null
-    return {
+    if (error) return null // not cached: a failed read is tried again next time
+    if (!data || !data.refresh_token || !data.realm_id) {
+      tokenCache = { at: Date.now(), value: null }
+      return null
+    }
+    const value = {
       realmId: data.realm_id,
       refresh_token: data.refresh_token,
       access_token: data.access_token || '',
@@ -76,6 +92,8 @@ async function readToken() {
       expires_in: 3600,
       obtained_at: data.access_expires_at ? new Date(data.access_expires_at).getTime() - 3600 * 1000 : 0,
     }
+    tokenCache = { at: Date.now(), value }
+    return value
   }
   try {
     return JSON.parse(fs.readFileSync(TOKEN_FILE, 'utf8'))
@@ -86,6 +104,7 @@ async function readToken() {
 
 async function writeToken(t) {
   if (CRM_STORE === 'supabase') {
+    clearTokenCache()
     const { error } = await sb()
       .from('quickbooks_config')
       .update({
@@ -171,6 +190,7 @@ export async function handleCallback({ code, realmId, state }) {
 }
 
 export async function disconnect() {
+  clearTokenCache()
   if (CRM_STORE === 'supabase') {
     // NOT NULL columns, so blank rather than null. Both are treated as disconnected by readToken().
     await sb()
@@ -192,10 +212,15 @@ export async function disconnect() {
 // retires the old one, so failing to store it loses the connection. Since the store is now shared
 // with the cloud function, both sides pick up the rotation.
 async function freshToken() {
-  const t = await readToken()
+  const stillGood = (x) => x && x.access_token && Date.now() - (x.obtained_at || 0) < ((x.expires_in || 3600) - 120) * 1000
+  let t = await readToken()
   if (!t || !t.refresh_token) throw new Error('QuickBooks is not connected.')
-  const ageMs = Date.now() - (t.obtained_at || 0)
-  if (t.access_token && ageMs < ((t.expires_in || 3600) - 120) * 1000) return t
+  if (stillGood(t)) return t
+  // About to refresh: read the row itself, not the cached copy. The cloud function may have refreshed
+  // already, and a refresh with a retired refresh token would lose the connection.
+  t = await readToken({ fresh: true })
+  if (!t || !t.refresh_token) throw new Error('QuickBooks is not connected.')
+  if (stillGood(t)) return t
   const nt = await tokenRequest({ grant_type: 'refresh_token', refresh_token: t.refresh_token })
   const merged = { ...t, ...nt, obtained_at: Date.now() }
   await writeToken(merged)
@@ -454,10 +479,13 @@ export async function refreshInvoiceStatus(projectId) {
   const data = await qb(`/invoice/${encodeURIComponent(ref.invoiceId)}`)
   const inv = data?.Invoice
   if (!inv) return ref
+  const before = `${ref.balance}|${ref.paidAt || ''}`
   ref.balance = Number(inv.Balance != null ? inv.Balance : ref.balance || 0)
   if (ref.balance === 0 && !ref.paidAt) ref.paidAt = new Date().toISOString()
   d.invoices[projectId] = ref
-  await persistInvoice(projectId, ref, d)
+  // Save only when something changed. Every save counts as a database change, and every change makes
+  // the app reload all its tables, so saving an unchanged invoice every 2 minutes was pure load.
+  if (`${ref.balance}|${ref.paidAt || ''}` !== before) await persistInvoice(projectId, ref, d)
   return ref
 }
 
