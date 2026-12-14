@@ -440,6 +440,9 @@ function normalize(p, bucket) {
     // calendar block once the gig is booked. Never on the booking form, contract or proposal.
     leaveHomeTime: str(p.leave_home_time),
     backHomeTime: str(p.back_home_time),
+    // PRIVATE to Michael (2026-12-14): the evening's run of show, a JSON array drawn as the timeline
+    // at the top of Event details. Kept as the raw string; the page parses it.
+    timeline: str(p.timeline),
     numberOfGuests: str(p.number_of_guests),
     ageOfGuests: str(p.age_of_guests),
     performanceStyle: str(p.performance_style),
@@ -1071,6 +1074,7 @@ const EDITABLE_FIELDS = {
   showStartTime: 'show_start_time',
   leaveHomeTime: 'leave_home_time',
   backHomeTime: 'back_home_time',
+  timeline: 'timeline',
   numberOfGuests: 'number_of_guests',
   ageOfGuests: 'age_of_guests',
   performanceStyle: 'performance_style',
@@ -1285,6 +1289,7 @@ export async function createProject(input = {}) {
       show_start_time: null,
       leave_home_time: null,
       back_home_time: null,
+      timeline: null,
       number_of_guests: null,
       age_of_guests: null,
       performance_style: null,

@@ -33,6 +33,9 @@ export type Project = {
   // into a Booked stage.
   leaveHomeTime: string
   backHomeTime: string
+  // PRIVATE (2026-12-14): the evening's run of show as a JSON array (see src/timeline.ts), drawn as a
+  // horizontal timeline at the top of Event details. Optional so older literals still type-check.
+  timeline?: string
   numberOfGuests: string
   ageOfGuests: string
   performanceStyle: string

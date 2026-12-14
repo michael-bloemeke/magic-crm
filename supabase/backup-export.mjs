@@ -101,6 +101,8 @@ const STR_TAIL_ORDER = [
   'booking_source',
   'event_description',
   'project_notes',
+  // The evening's run of show (2026-12-14), a JSON string. Backed up so the CRM is never its only home.
+  'timeline',
 ]
 
 // Emit a numeric field if the column holds a real number (import stored non-numeric fees/tips/mileage
