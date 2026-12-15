@@ -192,6 +192,7 @@ export function layoutTimeline(entries, width) {
   // A block too narrow for its words puts them beside it, in the same lane, where there is room.
   const taken = lanes.map((l) => l.map(([a, b]) => [a, b]))
   let twoLines = false
+  let fourLines = false
   for (const b of [...blocks].sort((p, q) => p.x0 - q.x0)) {
     const labelW = b.entry.label.length * LABEL_CHAR
     const rangeW = b.range.length * RANGE_CHAR
@@ -208,6 +209,15 @@ export function layoutTimeline(entries, width) {
       twoLines = true
       continue
     }
+    // Then: the label on two lines AND the range on two lines, in a taller row, before giving up on
+    // inside. A 15-minute "Private set" with no room beside it was being squeezed until its words ran
+    // into its times (Heath Little's timeline, 2026-12-15).
+    if (split.length === 2 && inner * 2 >= labelW * 1.1 && inner >= Math.max(...split.map((l) => l.length)) * RANGE_CHAR) {
+      b.text = 'wrap'
+      b.lines = split
+      fourLines = true
+      continue
+    }
     const need = Math.min(Math.max(rangeW, labelW / 1.9), 190) + 8
     const lineNeeded = labelW > need - 10
     const free = (a, z) => a >= 0 && z <= width && taken[b.lane].every(([p, q]) => !overlaps(a, z, p, q, 2))
@@ -222,7 +232,7 @@ export function layoutTimeline(entries, width) {
     } else continue // stays inside, cut short (the full text is in its tooltip)
     if (lineNeeded) twoLines = true
   }
-  const laneH = twoLines ? 46 : 34
+  const laneH = fourLines ? 60 : twoLines ? 46 : 34
 
   // Moments: a label box hanging from each tick, to the right unless it would run off the end.
   const rows = []
