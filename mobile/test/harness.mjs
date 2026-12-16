@@ -60,7 +60,7 @@ const tail = [
   "  handleWidgetLink, connectWidgets, forgetReadHere: () => { READ_HERE = {} }, mailForget, alertCard, getPtab: () => PTAB, getSnap: () => SNAP, setSnapRaw: (s) => { SNAP = s },",
   "  openDailyReport, refreshTidyCal, tidyCalFor, openGigSummary,",
   "  renderPlaybook, pbGo, getPbOpen: () => PB_OPEN,",
-  "  openArchiveSheet, moveToStage,",
+  "  openArchiveSheet, moveToStage, doDelete,",
   "  timelineCard, timelineDrawing, openTimelineSheet,",
   "  openFileViewer, showPdfNatively,",
   "  renderHome, openHomeSheet, goBack, homeData, getNav: () => NAV_STACK, getTab: () => TAB, getDetail: () => DETAIL_ID,",

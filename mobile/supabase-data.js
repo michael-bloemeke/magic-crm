@@ -256,7 +256,10 @@ export async function loadTasks() {
 // name (resolved from the projects map), matching what crm-data-plugin.mjs produces. For task-due,
 // the source_id is resolved to the task's REAL title (via tasksById) so the alert shows the task name
 // instead of the generic "Task due"; the raw kind is kept so the view can style new-inquiry specially.
-export async function loadNotifications(projectsById, tasksById) {
+// `deletedIds` (optional): projects in Deleted. Their alerts are left out, as the Mac bell does
+// (App.tsx, liveStatusNotifs). Before 2026-12-16 the phone counted them, so 33 alerts for deleted
+// gig-site leads showed here and on the app icon while the Mac showed none.
+export async function loadNotifications(projectsById, tasksById, deletedIds) {
   // task-due is EXCLUDED. A due task is counted once, on the Tasks badge; it used to also land here,
   // so one overdue task showed as two things needing attention. Worse, the row outlived the task:
   // completing or deleting the task never cleared it. The cloud cron no longer writes these, and the
@@ -269,7 +272,8 @@ export async function loadNotifications(projectsById, tasksById) {
   if (error) throw error
   const byId = projectsById || new Map()
   const tById = tasksById || new Map()
-  return (data || []).map((r) => {
+  const gone = deletedIds || new Set()
+  return (data || []).filter((r) => !gone.has(str(r.project_id))).map((r) => {
     const kind = str(r.kind)
     const projectId = str(r.project_id)
     const sourceId = str(r.source_id)
@@ -1097,6 +1101,12 @@ export async function deleteProject(id) {
     .update({ bucket: 'deleted', stage_id: null, deleted_at: new Date().toISOString(), activity_log })
     .eq('id', id)
   if (error) throw error
+  // Dismiss the project's open alerts in the shared table, exactly as the Mac's delete does
+  // (crm-notifications.dismissProjectNotifications), so the Mac, the phone and the app icon agree.
+  // Best effort: the project is already deleted, so a failure here must not report the delete as failed.
+  try {
+    await sb.from('notifications').update({ seen: true }).eq('project_id', id).eq('seen', false)
+  } catch (e) { /* the Alerts list hides deleted projects' alerts anyway */ }
   return { ok: true, id, to: 'deleted' }
 }
 
@@ -1853,7 +1863,8 @@ export async function loadEverything() {
   const payments = (paymentsRaw.data || []).map(paymentFromRow)
   const byIdName = new Map(projects.map((p) => [p.id, p.client]))
   const tasksById = new Map(tasks.map((t) => [t.id, t]))
-  const notifications = await loadNotifications(byIdName, tasksById)
+  const deletedIds = new Set(projects.filter((p) => p.bucket === 'deleted').map((p) => p.id))
+  const notifications = await loadNotifications(byIdName, tasksById, deletedIds)
   const finance = computeFinance(projects, payments, config)
   return {
     generatedAt: new Date().toISOString(),

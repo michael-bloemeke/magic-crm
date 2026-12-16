@@ -423,8 +423,10 @@ function App() {
   const liveProjects = useMemo(() => allProjects.filter((p) => p.bucket !== 'deleted'), [allProjects])
   const deletedProjectIds = useMemo(() => new Set(deletedProjects.map((p) => p.id)), [deletedProjects])
   // Tasks and notifications tied to a trashed project are hidden from the global lists,
-  // calendar, badges, and the bell (they still show on the deleted project itself, and
+  // calendar, badges, and the bell (tasks still show on the deleted project itself, and
   // come back on restore). A task/notification with no project is always live.
+  // Since 2026-12-16 deleting a project also DISMISSES its alerts in the shared table (Mac and
+  // phone), so they stay dismissed after a restore; this filter remains as a guard.
   const liveTasks = useMemo(
     () => allTasks.filter((t) => !t.projectId || !deletedProjectIds.has(t.projectId)),
     [allTasks, deletedProjectIds],

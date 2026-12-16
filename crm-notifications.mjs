@@ -137,3 +137,16 @@ export async function markNotificationSeen(id) {
   }
   return loadUnseenNotifications()
 }
+
+// Dismiss every open alert on one project. Called when a project moves to Deleted, so its alerts are
+// cleared in the shared table and every counter agrees: the Mac bell, the phone's Alerts tab, and the
+// app-icon number the cloud functions send with each push.
+// Trigger (Michael, 2026-12-16): the phone showed 42 while the Mac showed none. 33 "New inquiry" alerts
+// belonged to gig-site leads he had deleted; the Mac hid them by filter, the phone and the icon count did
+// not. Dismissing on delete keeps one truth in the table. A restored project's old alerts stay dismissed.
+export async function dismissProjectNotifications(projectId) {
+  if (!projectId) return 0
+  const open = loadUnseenNotifications().filter((e) => e.projectId === String(projectId))
+  for (const e of open) await markNotificationSeen(e.id)
+  return open.length
+}

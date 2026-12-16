@@ -1579,5 +1579,32 @@ console.log('\n== PDFs open in the iPhone\'s own viewer, fitted to the screen (2
   window.Capacitor = saved
 }
 
+console.log('\n== deleting a project clears its alerts, so the Mac and the phone agree (2026-12-16) ==')
+{
+  // The phone once showed 42 while the Mac showed none: 33 alerts for deleted gig-site leads stayed open
+  // in the shared table. Deleting now dismisses them there, and the phone drops them at once.
+  document.querySelectorAll('.sheet').forEach((x) => x.remove())
+  const snap = __app.getSnap()
+  const GONE = { ...PROJECT, id: 'gone-lead', client: 'Gone Lead', bucket: 'active' }
+  snap.projects.push(GONE)
+  const keepAlerts = snap.notifications
+  snap.notifications = [
+    { id: 'n-gone', projectId: 'gone-lead', kind: 'new-inquiry', label: 'New inquiry', createdAt: '2026-12-01T10:00:00.000Z', projectName: 'Gone Lead' },
+    { id: 'n-keep', projectId: 'sarah-whitfield', kind: 'invoice-paid', label: 'Invoice paid', createdAt: '2026-12-02T10:00:00.000Z', projectName: 'Sarah Whitfield' },
+  ]
+  __app.updateCounts()
+  const ab = () => document.querySelector('#nav-badge-alerts')
+  ok(ab() && ab().textContent === '2', 'two alerts before the delete', ab() && ab().textContent)
+  const before = CALLS.length
+  __app.doDelete(GONE); await settle()
+  ok(CALLS.slice(before).some((c) => c.name === 'deleteProject' && c.args[0] === 'gone-lead'), 'the delete goes to the shared data layer')
+  ok(snap.notifications.length === 1 && snap.notifications[0].id === 'n-keep', "the deleted project's alert leaves the phone at once", JSON.stringify(snap.notifications.map((n) => n.id)))
+  ok(ab().textContent === '1', 'the Alerts badge drops to 1 without waiting for a refresh', ab().textContent)
+  ok(GONE.bucket === 'deleted', 'the project itself is in Deleted')
+  snap.projects = snap.projects.filter((p) => p.id !== 'gone-lead')
+  snap.notifications = keepAlerts
+  __app.updateCounts()
+}
+
 console.log('\n' + (fails ? 'FAILURES: ' + fails : 'ALL PASS'))
 process.exit(fails ? 1 : 0)

@@ -99,7 +99,7 @@ import {
   sendContractFromTemplate,
   bookingAgreementPdf,
 } from './crm-contracts.mjs'
-import { loadUnseenNotifications, addNotification, markNotificationSeen } from './crm-notifications.mjs'
+import { loadUnseenNotifications, addNotification, markNotificationSeen, dismissProjectNotifications } from './crm-notifications.mjs'
 import { getPushConfig, setPushConfig, sendPush, subscribeUrl } from './crm-push.mjs'
 import { loadAnalytics } from './crm-analytics.mjs'
 import { loadBankBalances } from './crm-bank.mjs'
@@ -648,6 +648,13 @@ export function crmDataPlugin() {
         withbody(req, res, async (b) => {
           const result = await deleteProject(b)
           void removeProjectEvent(b.id)
+          // Clear the project's alerts in the shared table, so the phone and the app icon drop them too
+          // (they used to linger there while the Mac only hid them). Best effort: never fail the delete.
+          try {
+            await dismissProjectNotifications(b.id)
+          } catch (e) {
+            console.warn('[delete] could not dismiss alerts for', b.id, e && e.message)
+          }
           return result
         })
       })
