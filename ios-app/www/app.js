@@ -1030,6 +1030,10 @@ function doDelete(p) {
     p.bucket = 'deleted'
     p.stageId = ''
     p.deletedAt = new Date().toISOString()
+    // Its alerts were just dismissed in the shared table (deleteProject), so drop them here too and
+    // recount, or the Alerts badge and the app icon keep them until the next refresh.
+    if (SNAP && SNAP.notifications) SNAP.notifications = SNAP.notifications.filter(function (n) { return n.projectId !== p.id })
+    updateCounts()
     // Kept in SNAP deliberately: it has to still be there for the Deleted page to list it. It used
     // to be spliced out here, back when the phone had nowhere to show deleted projects.
     DETAIL_ID = null
