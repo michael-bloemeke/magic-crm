@@ -364,7 +364,9 @@ export async function buildPrompt(dateISO) {
     ['His own to-do list (to-do.md, the "Now" section; parts are out of date, trust the dates)', sections(path.join(CLAUDE_HOME, 'to-do.md'), [/^## Now/], 9000)],
     ['The ninety-day plan agreed with Jonah Babins, his head coach (projects.md)', sections(path.join(BUSINESS_DIR, 'projects.md'), [/Priority order/, /NINETY-DAY PLAN/, /CORPORATE MIX PUSH/, /Ideas to ask Michael about/], 4500)],
     ['The December push list (project-files/DECEMBER-PUSH)', fs.existsSync(path.join(BUSINESS_DIR, 'project-files')) ? fs.readdirSync(path.join(BUSINESS_DIR, 'project-files')).filter((f) => /PUSH.*\.md$/i.test(f)).map((f) => readText(path.join(BUSINESS_DIR, 'project-files', f), 9000)).join('\n\n') : ''],
-    ['Long-range goals and strategy, from his ChatGPT planning notes (ChatGPT/memory.md)', sections(path.join(CLAUDE_HOME, 'ChatGPT', 'memory.md'), [/Strategy retained/, /Networking\/showcase/, /SEO\/backlinks/, /Catholic market/, /Current-state pointers/], 3200, /^# Preserved import sources/m)],
+    // Was ChatGPT/memory.md until 2026-12-16, when that folder's contents moved into the permanent files and the
+    // shared Memory folder (Claude and Astra) took over. The goals themselves are in projects.md, read above.
+    ['Shared business decisions and long-range direction, kept by Claude and Astra (Memory/Shared/DECISIONS.md)', readText(path.join(CLAUDE_HOME, 'Memory', 'Shared', 'DECISIONS.md'), 6000)],
     ["Claude's own memory index: one line per standing fact (MEMORY.md)", readText(path.join(MEMORY_DIR, 'MEMORY.md'), 14000)],
   ].filter(([, body]) => body)
 
