@@ -4,8 +4,8 @@
 // app or Michael's Mac being awake:
 //   1. Creates a project in Supabase in the Inquiry stage (stage_id='inquiry'), shaped exactly like
 //      the CRM's own createProject() so the CRM reads it natively.
-//   2. Emails Michael a copy of the submission through Gmail (reusing the CRM's existing Gmail OAuth
-//      refresh token, stored here as secrets).
+//   2. Emails Michael a copy of the submission through Gmail (signed in with the shared `email_config`
+//      row, see gmailToken below).
 //   3. Fires a high-urgency lock-screen push to the phone (through _shared/push.ts, like every CRM
 //      alert) and records a `new-inquiry` bell notification.
 //   4. Sends the person who filled in the form Michael's "Thanks for reaching out!" email, from his own
@@ -268,31 +268,45 @@ async function pushAndNotify(sb: any, lead: string, projectId: string | null, in
   return pushed;
 }
 
-// ---- Gmail send (best-effort). Reuses the CRM's OAuth app + refresh token via secrets. ----
-async function sendAlertEmail(inq: Record<string, string>, showTypes: string, projectId: string | null): Promise<boolean> {
-  const clientId = Deno.env.get("GMAIL_CLIENT_ID");
-  const clientSecret = Deno.env.get("GMAIL_CLIENT_SECRET");
-  const refreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN");
-  if (!clientId || !clientSecret || !refreshToken) {
-    console.warn("[inquiry] Gmail secrets not set; skipping email");
-    return false;
+// ---- Gmail sign-in. ----
+// The `email_config` row, the same one send-email, gmail, booking-complete and the rest read. This
+// function used to keep its OWN copy in the GMAIL_* secrets, so when Michael changed his Google password
+// on 2026-12-14 everything else was renewed and the form was not: eight days of leads were saved with no
+// email to him or to them. One copy now. Do not go back to the secrets.
+// deno-lint-ignore no-explicit-any
+async function gmailToken(sb: any): Promise<string | null> {
+  const { data: cfg, error } = await sb
+    .from("email_config")
+    .select("client_id, client_secret, refresh_token")
+    .eq("id", 1)
+    .single();
+  if (error || !cfg) {
+    console.warn("[inquiry] email_config not readable:", error?.message || "no row");
+    return null;
   }
+  const res = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: cfg.client_id,
+      client_secret: cfg.client_secret,
+      refresh_token: cfg.refresh_token,
+      grant_type: "refresh_token",
+    }),
+  });
+  if (!res.ok) {
+    console.warn("[inquiry] token refresh failed:", res.status, await res.text());
+    return null;
+  }
+  const { access_token } = await res.json();
+  return access_token || null;
+}
+
+// ---- Gmail send (best-effort). ----
+// deno-lint-ignore no-explicit-any
+async function sendAlertEmail(sb: any, inq: Record<string, string>, showTypes: string, projectId: string | null): Promise<boolean> {
   try {
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: "refresh_token",
-      }),
-    });
-    if (!tokenRes.ok) {
-      console.warn("[inquiry] token refresh failed:", tokenRes.status, await tokenRes.text());
-      return false;
-    }
-    const { access_token } = await tokenRes.json();
+    const access_token = await gmailToken(sb);
     if (!access_token) return false;
 
     const rows: [string, string][] = [
@@ -537,20 +551,7 @@ async function sendAutoReply(sb: any, inq: Record<string, string>, inquiryId: st
       else if ((all ?? 0) >= AUTO_MAX_PER_HOUR) return "held-burst";
     }
 
-    const clientId = Deno.env.get("GMAIL_CLIENT_ID");
-    const clientSecret = Deno.env.get("GMAIL_CLIENT_SECRET");
-    const refreshToken = Deno.env.get("GMAIL_REFRESH_TOKEN");
-    if (!clientId || !clientSecret || !refreshToken) return "failed";
-    const tokenRes = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ client_id: clientId, client_secret: clientSecret, refresh_token: refreshToken, grant_type: "refresh_token" }),
-    });
-    if (!tokenRes.ok) {
-      console.warn("[inquiry] auto-reply token refresh failed:", tokenRes.status, await tokenRes.text());
-      return "failed";
-    }
-    const { access_token } = await tokenRes.json();
+    const access_token = await gmailToken(sb);
     if (!access_token) return "failed";
 
     const headers = [
@@ -803,7 +804,7 @@ Deno.serve(async (req) => {
     // Alert email, the lead's thanks email, and the phone push (all best-effort; none blocks the
     // response). They are independent, so they run side by side.
     const [emailed, autoReply, pushed] = await Promise.all([
-      sendAlertEmail(inq, showTypes, projectId),
+      sendAlertEmail(supabase, inq, showTypes, projectId),
       sendAutoReply(supabase, inq, inquiryId),
       pushAndNotify(supabase, inq.name || inq.email, projectId, inquiryId),
     ]);
