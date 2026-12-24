@@ -616,6 +616,9 @@ export async function saveLibrary(patch) {
       name: str(x?.name),
       description: str(x?.description),
       photo: safePhotoPath(x?.photo),
+      // Optional second photo, stacked under the first on the page (Michael, 2026-12-24: two photos
+      // per performance style going forward). Dropping it here wiped it on every template save.
+      photo2: safePhotoPath(x?.photo2),
     }))
   }
   if (Array.isArray(patch?.packages)) {

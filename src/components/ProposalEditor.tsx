@@ -334,7 +334,7 @@ export function ProposalEditor({ target, onBack }: { target: PreviewTarget; onBa
   const hasStyle = (ls: LibraryStyle) => styles.some((x) => (x.key && x.key === ls.key) || norm(x.name) === norm(ls.name))
   const addStyle = (ls: LibraryStyle) =>
     change((st) => {
-      ;(st.styles as LibraryStyle[]).push({ key: ls.key, name: ls.name, description: ls.description, photo: ls.photo || '', photo2: '' })
+      ;(st.styles as LibraryStyle[]).push({ key: ls.key, name: ls.name, description: ls.description, photo: ls.photo || '', photo2: ls.photo2 || '' })
     })
 
   const addPackage = (lp: LibraryPackage | null) =>
