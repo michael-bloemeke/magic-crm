@@ -1000,12 +1000,9 @@ export function crmDataPlugin() {
 
       // --- Global questionnaire template (Settings editor) ---
 
-      // --- Status-change notifications (invoice paid, contract viewed, contract signed, task due,
-      // new inquiry) ---
+      // --- Status-change notifications (invoice paid, task due, new inquiry) ---
       const NOTIF_LABELS = {
         'invoice-paid': 'Invoice paid',
-        'contract-viewed': 'Contract viewed',
-        'contract-signed': 'Contract signed',
         'new-inquiry': 'New inquiry',
         'proposal-viewed': 'Proposal viewed',
       }

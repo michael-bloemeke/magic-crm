@@ -207,8 +207,6 @@ export function formatPhoneField(raw) {
 // styling in the Alerts view.
 const NOTIF_LABELS = {
   'invoice-paid': 'Invoice paid',
-  'contract-viewed': 'Contract viewed',
-  'contract-signed': 'Contract signed',
   'task-due': 'Task due',
   'new-inquiry': 'New inquiry',
   'proposal-viewed': 'Proposal viewed',

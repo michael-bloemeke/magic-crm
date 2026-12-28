@@ -32,9 +32,9 @@ function meta() {
     file: 'crm-notifications.json',
     owner: 'Magic CRM app (~/Desktop/Claude/Business/Bloom CRM)',
     purpose:
-      'Status-change notifications surfaced in the bell: invoice paid, contract viewed, contract signed, task due, new inquiry. One event per transition (deduped by kind + sourceId), each with a seen flag.',
+      'Status-change notifications surfaced in the bell: invoice paid, task due, new inquiry. One event per transition (deduped by kind + sourceId), each with a seen flag.',
     cowork_guidance: 'Safe to read. CRM-owned, do NOT delete or overwrite.',
-    shape: 'events[] = { id, projectId, kind (invoice-paid|contract-viewed|contract-signed|task-due|new-inquiry), sourceId, createdAt, seen }',
+    shape: 'events[] = { id, projectId, kind (invoice-paid|task-due|new-inquiry), sourceId, createdAt, seen }',
   }
 }
 

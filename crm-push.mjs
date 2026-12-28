@@ -122,17 +122,6 @@ export async function pushNotification(ev, count) {
       tags = ['sparkles', 'tada']
       priority = 5
       break
-    case 'contract-signed':
-      title = 'Contract signed'
-      message = `${who} signed their contract.`
-      tags = ['inbox_tray']
-      priority = 4
-      break
-    case 'contract-viewed':
-      title = 'Contract viewed'
-      message = `${who} viewed their contract.`
-      tags = ['eyes']
-      break
     case 'proposal-viewed':
       title = 'Proposal opened'
       message = `${who} opened their proposal.`

@@ -11,14 +11,14 @@
 //
 // Driven through real jsdom, so it tests the shipped page rather than a re-implementation.
 //
-// Run it:  node crm-booking-form.test.mjs      (exits non-zero on failure)
+// Run it:  CRM_STORE=files node crm-booking-form.test.mjs      (exits non-zero on failure; "files" keeps it off the live database)
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 // The form now lives in the WEBSITE repo (served from michaelbloemeke.com/book/), not here. It is a
 // sibling checkout, so the path is absolute rather than relative to this file.
-const BOOK_PAGE = path.join(os.homedir(), 'Desktop', 'Claude', 'Website', 'book', 'index.html')
+const BOOK_PAGE = path.join(os.homedir(), 'Desktop', 'Claude', 'Business', 'Website', 'book', 'index.html')
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const { JSDOM } = require('jsdom')
