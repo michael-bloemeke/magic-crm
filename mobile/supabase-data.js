@@ -795,7 +795,7 @@ export async function updateContact(id, patch = {}) {
 // Best-effort by design: the project has already been written by the time this runs, and a failure
 // to build the join must never make a saved project look unsaved. The text fields on the project are
 // still written either way, so nothing regresses if this fails.
-export async function linkOrCreateContact(projectId, { contactId = '', name = '', email = '', phone = '' } = {}) {
+export async function linkOrCreateContact(projectId, { contactId = '', name = '', email = '', phone = '', vendor = false } = {}) {
   if (!projectId) return { ok: false, skipped: 'no project' }
   let id = String(contactId || '').trim()
 
@@ -806,9 +806,9 @@ export async function linkOrCreateContact(projectId, { contactId = '', name = ''
       name: clean,
       emails: toList(email),
       phones: toList(phone).map((p) => formatPhoneField(p)),
-      tags: [],
+      tags: vendor ? ['Vendor'] : [],
       // Matches what the desktop defaults a hand-added contact to: a client, currently in play.
-      type: 'Client',
+      type: 'client',
       relationship: 'active',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
@@ -863,7 +863,7 @@ export async function loadContacts() {
     name: str(c.name),
     emails: Array.isArray(c.emails) ? c.emails.map(String) : [],
     phones: Array.isArray(c.phones) ? c.phones.map(String) : [],
-    type: str(c.type),
+    type: str(c.type).toLowerCase(),
     relationship: normalizeRelationship(c.relationship),
     engagement: str(c.engagement),
     tags: Array.isArray(c.tags) ? c.tags.map(String) : [],

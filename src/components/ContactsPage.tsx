@@ -13,14 +13,15 @@ import {
   type ContactType,
   type ProjectLinks,
 } from '../api'
-import { outreachAddresses } from '../../mobile/contact-core.js'
+import { matchesRelationship, matchesRole, outreachAddresses, roleLabel, isVendorTag } from '../../mobile/contact-core.js'
 import { type ContactFilter, linkedProjectsFor, REL_COLOR, REL_FILTER_VALUES } from '../contacts'
 import { phoneDigits } from '../phone'
 import { ContactDetail } from './ContactDetail'
 
 // First-class contacts: searchable + filterable list; click a row for the side panel.
 
-const TYPE_FILTERS: (ContactType | 'all')[] = ['all', 'client', 'vendor', 'associate', 'other']
+type RoleFilter = ContactType | 'all' | 'nonvendor'
+const TYPE_FILTERS: RoleFilter[] = ['all', 'client', 'vendor', 'nonvendor', 'associate', 'other']
 
 type Props = {
   projects: Project[]
@@ -34,7 +35,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   const [contacts, setContacts] = useState<Contact[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState<ContactType | 'all'>('all')
+  const [typeFilter, setTypeFilter] = useState<RoleFilter>('all')
   const [relFilter, setRelFilter] = useState<ContactFilter>('all')
   const [tagLibrary, setTagLibrary] = useState<string[]>([])
   const [links, setLinks] = useState<ProjectLinks>({})
@@ -87,11 +88,11 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return list
-      .filter((c) => (typeFilter === 'all' ? true : c.type === typeFilter))
-      .filter((c) => relFilter === 'all' || (relFilter === 'outreach' ? outreach.has(c.id) : c.relationship === relFilter))
+      .filter((c) => matchesRole(c, typeFilter))
+      .filter((c) => matchesRelationship(c, relFilter, outreach))
       .filter((c) => {
         if (!q) return true
-        const hay = [c.name, c.emails.join(' '), c.phones.join(' '), c.notes, c.tags.join(' ')].join(' ').toLowerCase()
+        const hay = [c.name, c.emails.join(' '), c.phones.join(' '), c.notes, roleLabel(c), c.tags.join(' ')].join(' ').toLowerCase()
         if (hay.includes(q)) return true
         // Phone: match any digit substring, ignoring formatting.
         const qd = phoneDigits(query)
@@ -153,23 +154,26 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
       {/* Filters */}
       <div className="mb-4 flex flex-wrap items-center gap-2">
         {TYPE_FILTERS.map((t) => (
-          <Chip key={t} active={typeFilter === t} label={t === 'all' ? 'All types' : t} onClick={() => setTypeFilter(t)} />
+          <Chip key={t} active={typeFilter === t} label={t === 'all' ? 'All types' : t === 'nonvendor' ? 'Non-vendor' : t} onClick={() => setTypeFilter(t)} />
         ))}
         <span className="mx-1 h-4 w-px bg-line" />
         {REL_FILTER_VALUES.map((r) => (
           <Chip
             key={r}
             active={relFilter === r}
-            label={r === 'all' ? 'All relationships' : r || 'Unclassified'}
+            label={r === 'all' ? 'All relationships' : r === 'outreach' ? 'Outreach' : r || 'Unclassified'}
             color={r !== 'all' ? REL_COLOR[r] : undefined}
             onClick={() => setRelFilter(r)}
           />
         ))}
       </div>
 
+      {contacts && relFilter !== 'outreach' && (
+        <p className="mb-3 text-xs tabular-nums text-muted">{filtered.length} of {list.length} contacts</p>
+      )}
       {relFilter === 'outreach' && (
         <p className="mb-3 text-[12px] text-muted">
-          {filtered.length} clients with email to review. Excludes Blacklist, bounced addresses and existing do-not-contact flags.
+          {filtered.length} {filtered.length === 1 ? 'client' : 'clients'} with email to review. Excludes Blacklist, known bounces and do-not-contact flags. Check permission before sending.
         </p>
       )}
       {!contacts ? (
@@ -205,16 +209,16 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
               {c.relationship ? (
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: REL_COLOR[c.relationship] }} title={`Relationship: ${c.relationship}`} />
               ) : (
-                <span className="h-2 w-2 shrink-0 rounded-full border border-line" title="Unclassified" />
+                <span className="h-2 w-2 shrink-0 rounded-full border border-line" title={c.type === 'client' ? 'Unclassified' : 'No client status'} />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[14px] text-parchment">{c.name}</span>
                   {c.relationship === 'blacklist' && <span className="text-xs font-medium text-parchment">No outreach</span>}
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
-                    {c.type}
+                    {roleLabel(c)}
                   </span>
-                  {c.tags.slice(0, 2).map((t) => (
+                  {c.tags.filter(t => !isVendorTag(t)).slice(0, 2).map((t) => (
                     <span key={t} className="hidden shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 text-[9.5px] text-muted sm:inline">
                       {t}
                     </span>
@@ -254,6 +258,7 @@ function Chip({ active, label, color, onClick }: { active: boolean; label: strin
     <button
       type="button"
       onClick={onClick}
+      aria-pressed={active}
       className={[
         'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium capitalize transition-colors',
         active ? 'border-brass-dim bg-surface-3 text-brass-bright' : 'border-line bg-surface-2/60 text-muted hover:border-line-strong hover:text-parchment',

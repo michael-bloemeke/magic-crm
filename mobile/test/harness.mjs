@@ -57,7 +57,7 @@ const tail = [
   "  submittedSection, openCompose, openTaskEditor, mapsLinks, fmtTime, countdownText,",
   "  fmtPhoneDisplay, projectEmails, mailWhen, updateCounts, refreshUnreadMail, taskCard, mailRow,",
   "  renderProposals, proposalCard, openPreview, copyText, renderPipeline, projectCard,",
-  "  buildClientMailQueries, activeProjectEmails, openContactSheet, openSearch, openScheduleSheet,",
+  "  buildClientMailQueries, activeProjectEmails, openContactSheet, openContactPicker, contactTagger, openSearch, openScheduleSheet,",
   "  handleWidgetLink, connectWidgets, forgetReadHere: () => { READ_HERE = {} }, mailForget, alertCard, getPtab: () => PTAB, getSnap: () => SNAP, setSnapRaw: (s) => { SNAP = s },",
   "  openDailyReport, refreshTidyCal, tidyCalFor, openGigSummary,",
   "  renderPlaybook, pbGo, getPbOpen: () => PB_OPEN,",

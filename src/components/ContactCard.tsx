@@ -1,3 +1,4 @@
+import { roleLabel } from '../../mobile/contact-core.js'
 import type { Contact } from '../api'
 import { REL_COLOR } from '../contacts'
 
@@ -32,7 +33,7 @@ export function ContactCard({
             <span className="truncate text-[14px] text-parchment">{contact.name}</span>
             {contact.relationship === 'blacklist' && <span className="text-xs text-muted">No outreach</span>}
             <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
-              {contact.type}
+              {roleLabel(contact)}
             </span>
           </span>
           <span className="mt-0.5 flex flex-wrap gap-x-3 text-[11.5px] text-faint">

@@ -1,3 +1,5 @@
+import { isVendor, relationshipPatch, rolePatch } from '../../mobile/contact-core.js'
+import { VendorToggle } from './VendorToggle'
 import { useEffect, useMemo, useState } from 'react'
 import {
   loadConfig,
@@ -68,7 +70,11 @@ export function ContactTagger({ project }: { project: Project }) {
       {contacts.map((c) => (
         <div key={c.id} className="space-y-2 rounded-xl border border-line bg-surface-2/40 p-3">
           <p className="text-[13.5px] text-parchment">{c.name}</p>
-          <RelationshipChips value={c.relationship} onChange={(v: Relationship) => patch(c.id, { relationship: v })} />
+          {c.type === 'vendor' && !c.relationship && (
+            <p className="text-[12px] text-muted">Choose a status to also make this vendor a client.</p>
+          )}
+          <RelationshipChips value={c.relationship} onChange={(v: Relationship) => patch(c.id, relationshipPatch(c, v))} />
+          <VendorToggle compact checked={isVendor(c)} onChange={(v) => patch(c.id, rolePatch(c, v))} />
           <TagEditor
             tags={c.tags}
             knownTags={knownTags}

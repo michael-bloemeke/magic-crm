@@ -35,3 +35,48 @@ export function outreachAddresses(contacts) {
   }
   return addresses
 }
+
+// Client + vendor is a client with the Vendor tag. Older vendor-only rows
+// keep their original type until edited. Both formats work on either device.
+export const vendorHelp = 'Plans or hosts events for different clients, including independent planners, agencies and venue teams.'
+export function isVendorTag(t) {
+  return String(t).trim().toLowerCase() === 'vendor'
+}
+export function isVendor(c) {
+  return c.type === 'vendor' || (c.tags || []).some(isVendorTag)
+}
+export function baseType(c) {
+  return c.type === 'vendor' ? 'other' : c.type
+}
+export function roleLabel(c) {
+  if (!isVendor(c)) return c.type
+  return baseType(c) === 'other' ? 'vendor' : c.type + ' + vendor'
+}
+export function matchesRole(c, filter) {
+  if (filter === 'all') return true
+  if (filter === 'vendor') return isVendor(c)
+  if (filter === 'nonvendor') return !isVendor(c)
+  return c.type === filter && (filter !== 'other' || !isVendor(c))
+}
+export function rolePatch(c, vendor, type = baseType(c)) {
+  const tags = (c.tags || []).filter(t => !isVendorTag(t))
+  // Use the existing vendor-only format when there is no other role.
+  if (vendor && type !== 'other') tags.push('Vendor')
+  const next = vendor && type === 'other' ? 'vendor' : type
+  return next === c.type ? { tags } : { type: next, tags }
+}
+
+// A booking status chosen in a project also makes a vendor a client.
+export function relationshipPatch(c, relationship) {
+  if (c.type === 'vendor' && relationship) {
+    return { ...rolePatch(c, true, 'client'), relationship }
+  }
+  return { relationship }
+}
+
+export function matchesRelationship(c, filter, outreach) {
+  if (filter === 'all') return true
+  if (filter === 'outreach') return outreach.has(c.id)
+  if (filter === '') return c.type === 'client' && !c.relationship
+  return c.relationship === filter
+}

@@ -82,7 +82,7 @@
 // v33 (2026-12-09): the Playbook reads the real pages (the markdown the Mac copies to Supabase);
 // playbook-core.js joins the shell.
 // v34 (2026-12-14): the gig timeline at the top of the Details tab; timeline-core.js joins the shell.
-var CACHE = 'mcrm-v35'
+var CACHE = 'mcrm-v36'
 var SHELL = [
   './', './index.html', './app.js', './config.js', './supabase-data.js',
   './manifest.webmanifest', './icon-192.png', './icon-512.png', './damask.webp', './email-templates.js', './showbuilder-core.js', './dailyreport-core.js', './playbook-core.js', './timeline-core.js', './contact-core.js',

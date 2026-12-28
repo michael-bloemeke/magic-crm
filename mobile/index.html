@@ -597,8 +597,15 @@
       .chip { font-size: 12.5px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
       .chip.on { border-color: var(--brass); color: var(--brass-bright); background: color-mix(in oklab, var(--brass) 12%, transparent); }
       .reldot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; vertical-align: middle; }
-      .relrow { display: flex; flex-wrap: wrap; gap: 7px; }
-      .relrow .relchip { flex: 1 1 28%; }
+      .relrow { display: flex; gap: 7px; }
+      .vendor-toggle { min-height:44px; display:flex; align-items:center; gap:9px; font-size:14px; font-weight:600; }
+      .vendor-toggle span { display:flex; padding:2px; width:38px; height:22px; box-sizing:border-box; border-radius:18px; background:var(--faint); }
+      .vendor-toggle span::after { content:''; width:18px; height:18px; border-radius:50%; background:white; transition:transform .15s; }
+      .vendor-toggle[aria-checked=true] span { background:var(--brass); }
+      .vendor-toggle[aria-checked=true] span::after { transform:translateX(16px); }
+      .vendor-toggle:disabled { opacity:.6; }
+      .relrow.contact-status { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .contact-status .relchip { padding-inline: 1px; font-size: 12px; }
       .relchip { flex: 1; text-align: center; padding: 9px 4px; border-radius: 9px; border: 1px solid var(--line); font-size: 12.5px; color: var(--muted); }
       .relchip.on { color: var(--ink-on-accent); font-weight: 700; border-color: transparent; }
 

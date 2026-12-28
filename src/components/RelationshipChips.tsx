@@ -18,7 +18,7 @@ export function RelationshipChips({
             key={r.v}
             type="button"
             aria-pressed={active}
-            onClick={() => onChange(active ? '' : r.v)}
+            onClick={() => { if (!active) onChange(r.v) }}
             className="rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors"
             style={
               active

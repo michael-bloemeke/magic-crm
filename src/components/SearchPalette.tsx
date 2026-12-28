@@ -1,3 +1,4 @@
+import { roleLabel } from '../../mobile/contact-core.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { EVENT_TYPE_ACCENT, formatEventDate, type CategoryDef, type Project } from '../pipeline'
@@ -85,7 +86,7 @@ export function SearchPalette({ projects, contacts, categories, open, onClose, o
 
     const matchedContacts = contacts
       .filter((c) => {
-        const hay = [c.name, c.emails.join(' '), c.notes, c.tags.join(' ')].join(' ').toLowerCase()
+        const hay = [c.name, roleLabel(c), c.emails.join(' '), c.notes, c.tags.join(' ')].join(' ').toLowerCase()
         if (hay.includes(q)) return true
         if (qd.length >= 3 && digits(c.phones.join(' ')).includes(qd)) return true
         return false
@@ -305,7 +306,7 @@ function ContactResult({
           <div className="flex items-center gap-2">
             <span className="truncate text-[14px] text-parchment">{c.name}</span>
             <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
-              {c.type}
+              {roleLabel(c)}
             </span>
           </div>
           <p className="mt-0.5 truncate text-[11.5px] text-faint">{c.emails[0] || c.phones[0] || 'No contact info'}</p>

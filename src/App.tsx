@@ -1,3 +1,4 @@
+import { rolePatch } from '../mobile/contact-core.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { Sidebar, type Page } from './components/Sidebar'
@@ -902,12 +903,13 @@ function App() {
   }
   const createAndLinkContact = async (
     project: Project,
-    details: { name: string; email?: string; phone?: string; type?: ContactType },
+    details: { name: string; email?: string; phone?: string; type?: ContactType; vendor?: boolean },
   ) => {
     try {
       const c = await apiAddContact({
         name: details.name.trim(),
         type: details.type || 'client',
+        ...rolePatch({ type: details.type || 'client', tags: [] }, !!details.vendor),
         emails: details.email ? [details.email.trim()] : [],
         phones: details.phone ? [details.phone.trim()] : [],
       })

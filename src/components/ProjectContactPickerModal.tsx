@@ -1,3 +1,5 @@
+import { VendorToggle } from './VendorToggle'
+import { roleLabel } from '../../mobile/contact-core.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import type { Contact, ContactType } from '../api'
@@ -7,7 +9,7 @@ import type { Contact, ContactType } from '../api'
 // right away (no need to type a name into the search first); only the name is
 // required.
 
-type NewContact = { name: string; email?: string; phone?: string; type?: ContactType }
+type NewContact = { name: string; email?: string; phone?: string; type?: ContactType; vendor?: boolean }
 
 type Props = {
   open: boolean
@@ -46,7 +48,7 @@ export function ProjectContactPickerModal({ open, contacts, linkedIds, onPick, o
     const q = query.trim().toLowerCase()
     return contacts
       .filter((c) => !linkedIds.has(c.id))
-      .filter((c) => (q ? [c.name, c.emails.join(' '), c.phones.join(' ')].join(' ').toLowerCase().includes(q) : true))
+      .filter((c) => (q ? [c.name, roleLabel(c), c.emails.join(' '), c.phones.join(' ')].join(' ').toLowerCase().includes(q) : true))
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(0, 40)
   }, [contacts, linkedIds, query])
@@ -106,7 +108,7 @@ export function ProjectContactPickerModal({ open, contacts, linkedIds, onPick, o
                         <span className="block truncate text-[11px] text-faint">{c.emails[0] || c.phones[0] || 'No contact info'}</span>
                       </span>
                       <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
-                        {c.type}
+                        {roleLabel(c)}
                       </span>
                     </button>
                   ))}
@@ -138,7 +140,7 @@ export function ProjectContactPickerModal({ open, contacts, linkedIds, onPick, o
   )
 }
 
-const TYPES: ContactType[] = ['client', 'vendor', 'associate', 'other']
+const TYPES: ContactType[] = ['client', 'associate', 'other']
 
 function CreateForm({
   prefill,
@@ -153,6 +155,7 @@ function CreateForm({
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState('')
   const [type, setType] = useState<ContactType>('client')
+  const [vendor, setVendor] = useState(false)
   const nameRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -163,7 +166,7 @@ function CreateForm({
     e.preventDefault()
     const n = name.trim()
     if (!n) return
-    onSubmit({ name: n, email: email.trim() || undefined, phone: phone.trim() || undefined, type })
+    onSubmit({ name: n, email: email.trim() || undefined, phone: phone.trim() || undefined, type, vendor })
   }
 
   const labelCls = 'mb-1 block text-[10px] font-semibold uppercase tracking-[0.14em] text-faint'
@@ -199,12 +202,13 @@ function CreateForm({
             <select value={type} onChange={(e) => setType(e.target.value as ContactType)} className={inputCls}>
               {TYPES.map((t) => (
                 <option key={t} value={t}>
-                  {t[0].toUpperCase() + t.slice(1)}
+                  {t === 'other' && vendor ? 'Vendor only' : t[0].toUpperCase() + t.slice(1)}
                 </option>
               ))}
             </select>
           </label>
         </div>
+        <VendorToggle checked={vendor} onChange={setVendor} />
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-line p-3">

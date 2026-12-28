@@ -1431,6 +1431,84 @@ console.log('\n== the Playbook reads the real pages (2026-12-09) ==')
   __app.navigate('home')
 }
 
+console.log('\n== contact classification and outreach ==')
+{
+  const original = SNAP.contacts
+  const make = (name, relationship, tags = []) => ({
+    id: name, name, relationship, type: 'client', tags, emails: [name + '@example.org'], phones: [], notes: '',
+  })
+  SNAP.contacts = [make('Ready', 'yes'), make('Review', ''), make('Skip', 'blacklist'), make('Bounce', 'yes', ['Email bounced'])]
+  __app.setSnap(SNAP)
+  __app.navigate('contacts')
+  const pick = (label) => [...document.querySelectorAll('#view .chip')].find(b => b.textContent === label).click()
+  const list = () => [...document.querySelectorAll('#clist .name')].map(el => el.textContent.trim()).join(',')
+  pick('Outreach')
+  ok(list() === 'Ready', 'outreach leaves behind bounced and blacklisted contacts', list())
+  pick('Blacklist')
+  ok(list() === 'Skip', 'blacklist is separately reviewable')
+  pick('Unclassified')
+  ok(list() === 'Review', 'unclassified shows only unresolved contacts')
+  document.querySelector('#clist .card').click()
+  const black = [...document.querySelectorAll('.sheet .relchip')].find(b => b.textContent === 'Blacklist')
+  black.click()
+  await settle()
+  ok(CALLS.some(c => c.name === 'updateContact' && c.args[0] === 'Review' && c.args[1].relationship === 'blacklist'), 'Blacklist saves as a contact relationship')
+  ok(!list().includes('Review'), 'a classified contact leaves the review filter immediately')
+  document.querySelectorAll('.sheet').forEach(s => s.remove())
+  pick('All')
+  SNAP.contacts = [make('EventPro','yes',['Keep']), make('Direct','yes'),
+    { ...make('Partner',''), type:'vendor' }, make('Stop','blacklist',['Vendor'])]
+  __app.setSnap(SNAP)
+  __app.navigate('contacts')
+  pick('Yes')
+  document.querySelectorAll('#clist .card')[1].click()
+  const vendorSwitch = () => document.querySelector('.sheet .vendor-toggle')
+  vendorSwitch().click()
+  await settle()
+  ok(vendorSwitch().getAttribute('aria-checked') === 'true', 'vendor switch redraws in the contact sheet')
+  ok(CALLS.some(c => c.name === 'updateContact' && c.args[0] === 'EventPro' &&
+    JSON.stringify(c.args[1]) === '{"tags":["Keep","Vendor"]}'), 'vendor switch only updates tags and preserves existing ones')
+  document.querySelectorAll('.sheet').forEach(s => s.remove())
+  pick('Vendor')
+  ok(list() === 'EventPro', 'Vendor and Yes combine')
+  pick('Outreach')
+  ok(list() === 'EventPro', 'vendor outreach excludes blacklisted and vendor-only records')
+  pick('All')
+  ok(list() === 'EventPro,Partner,Stop', 'Vendor includes all legacy and dual-role contacts')
+  pick('Unclassified')
+  ok(!list(), 'vendors without a client role stay out of the client review queue')
+  pick('Yes')
+  document.querySelector('#clist .card').click()
+  vendorSwitch().click()
+  await settle()
+  ok(!list() && SNAP.contacts[0].relationship === 'yes' && SNAP.contacts[0].tags.join() === 'Keep', 'turning vendor off keeps Yes and removes the row from the vendor filter')
+  document.querySelectorAll('.sheet').forEach(s => s.remove())
+  pick('All types')
+  pick('All')
+  const originalLinks = SNAP.links
+  SNAP.links = { 'test-vendor': ['Partner'] }
+  __app.setSnap(SNAP)
+  const tagger = __app.contactTagger({id:'test-vendor'})
+  const statusButton = [...tagger.querySelectorAll('button')].find(b => b.textContent === 'Yes')
+  statusButton.click()
+  await settle()
+  const partner = SNAP.contacts.find(c => c.id === 'Partner')
+  ok(partner.type === 'client' && partner.relationship === 'yes' && partner.tags.includes('Vendor'), 'marking a vendor Yes during project closeout keeps both roles')
+  ok(CALLS.some(c => c.name === 'updateContact' && c.args[0] === 'Partner' && c.args[1].type === 'client' && c.args[1].tags.includes('Vendor') && c.args[1].relationship === 'yes'), 'client status and vendor role are saved in one update')
+  SNAP.links = originalLinks
+  let chosen
+  __app.openContactPicker({onChoose: c => { chosen = c }})
+  const clickByLabel = text => [...document.querySelectorAll('.sheet button')].find(b => b.textContent.trim() === text).click()
+  clickByLabel('+ Create a new contact')
+  document.querySelector('.sheet input').value = 'New planner'
+  document.querySelector('.sheet .vendor-toggle').click()
+  clickByLabel('Create and attach')
+  ok(chosen && chosen.vendor && chosen.name === 'New planner', 'adding a planner through a project uses the vendor switch')
+  SNAP.contacts = original
+  __app.setSnap(SNAP)
+  __app.navigate('home')
+}
+
 console.log('\n== the archive sheet works the same as on the Mac (2026-12-09) ==')
 {
   document.querySelectorAll('.sheet').forEach((x) => x.remove())
