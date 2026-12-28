@@ -14,9 +14,8 @@ import { assembleFillablePdf, FOOT_RESERVE as FILLABLE_FOOT_RESERVE } from './cr
 import { submissionSummary, loadSignature } from './crm-booking-form.mjs'
 import { bookingTemplateHtml } from './crm-contract-template.mjs'
 import { RECORDS_DIR, loadAll } from './crm-data-core.mjs'
-import { defaultTemplateHtml, FIELD_DEFS, BRAND, TITLE, SIGNATURE_LINES, fmtDate } from './crm-contract-template.mjs'
+import { defaultTemplateHtml, FIELD_DEFS, BRAND, TITLE, SIGNATURE_LINES } from './crm-contract-template.mjs'
 import { loadConfig } from './crm-finance.mjs'
-import * as esign from './crm-esign.mjs'
 import {
   CRM_STORE,
   getCachedContracts,
@@ -77,7 +76,7 @@ function writeContracts(d) {
     purpose:
       'Per-project Performance Services Agreement versions generated in the CRM. Each version stores the final (edited) contract TEXT; the PDF is rendered on demand from it. Michael signs/sends the PDF outside the app.',
     cowork_guidance: 'Safe to read. CRM-owned, do NOT overwrite.',
-    shape: 'contracts[projectId] = [ { id, version, status (draft|sent), includeMedia, format (html|text), body, createdAt, sentAt, esign? { id, status, signerName, signerEmail, testMode, sentAt, signedAt } } ]',
+    shape: 'contracts[projectId] = [ { id, version, status (draft|sent), includeMedia, format (html|text), body, createdAt, sentAt } ]',
   }
   fs.writeFileSync(CONTRACTS_FILE, JSON.stringify(d, null, 2) + '\n')
 }
@@ -104,7 +103,7 @@ function findProject(projectId) {
 export function buildContractBody(project, { templateHtml: override, todayISO: todayOverride } = {}) {
   const cfg = loadConfig()
   // `override` is how the booking route injects its SHORT template without disturbing the
-  // Settings-editable one the SignWell route uses.
+  // Settings-editable one.
   const templateHtml = override || (cfg.contractTemplate && String(cfg.contractTemplate).trim()) || defaultTemplateHtml()
   const todayISO = todayOverride === undefined ? new Date().toISOString().slice(0, 10) : todayOverride
   const { document } = new JSDOM(`<!DOCTYPE html><body>${templateHtml}</body>`).window
@@ -217,7 +216,7 @@ function serifFonts() {
 // Render the rich HTML body to a PDF via pdfmake, wrapped in the fixed chrome (centered
 // bronze letterhead, title + rule, signature block). Honors the editor's formatting
 // (bold/italic/underline/strikethrough/highlight, bullet + numbered lists, alignment).
-async function pdfFromHtml(bodyHtml, { forSigning = false, forFillable = false } = {}) {
+async function pdfFromHtml(bodyHtml, { forFillable = false } = {}) {
   const serif = serifFonts()
   if (!serif) throw new Error('No serif font available on this machine to render the contract PDF.')
   const printer = new PdfPrinter(serif.config)
@@ -241,12 +240,7 @@ async function pdfFromHtml(bodyHtml, { forSigning = false, forFillable = false }
     },
   })
   const body = Array.isArray(converted) ? converted : [converted]
-  // Signature block. For an e-signature send, the client line carries a white (invisible)
-  // SignWell text tag so the platform overlays the signature field there; otherwise plain
-  // signature lines for printing/manual signing.
-  // For an e-signature send, put the signature block at the TOP of a fresh final page so the
-  // SignWell signature field can be placed at known coordinates (the "Client signature:" line
-  // is the first element on the last page, at the top margin). Otherwise plain signature lines.
+  // Signature block: plain signature lines, for printing and signing by hand.
   // forFillable: draw NO signature lines at all and instead reserve a fixed block of blank space at
   // the end. pdf-lib later paints the checkbox + typed-name fields into that space. Because pdfmake
   // flows the spacer like any other element, a contract that would run into it simply pushes the
@@ -263,15 +257,11 @@ async function pdfFromHtml(bodyHtml, { forSigning = false, forFillable = false }
         canvas: [{ type: 'rect', x: 0, y: 0, w: contentW, h: FILLABLE_FOOT_RESERVE, lineWidth: 0, lineColor: '#ffffff' }],
         margin: [0, 0, 0, 0],
       }]
-    : forSigning
-      ? [
-          // Client only. The performer line was dropped 2026-08-04: no renderer ever filled it, and
-          // an empty signature line on a document the client is signing reads as unfinished.
-          { text: 'Client signature:', pageBreak: 'before', margin: [0, 0, 0, 0] },
-        ]
-      : [
-          { text: SIGNATURE_LINES[0], margin: [0, 6, 0, 0] },
-        ]
+    : [
+        // Client only. The performer line was dropped 2026-08-04: no renderer ever filled it, and
+        // an empty signature line on a document the client is signing reads as unfinished.
+        { text: SIGNATURE_LINES[0], margin: [0, 6, 0, 0] },
+      ]
   const docDef = {
     pageSize: 'LETTER',
     pageMargins: margins,
@@ -355,15 +345,14 @@ function pdfFromText(text) {
   })
 }
 
-export async function contractPdf(projectId, id, { forSigning = false } = {}) {
+export async function contractPdf(projectId, id) {
   const d = readContracts()
   const ref = (d.contracts[projectId] || []).find((c) => c.id === id)
   if (!ref) throw new Error('Contract version not found.')
   const project = loadAll().projects.find((p) => p.id === projectId)
   const name = (project?.client || 'contract').replace(/[^\w.-]+/g, '-')
-  const buffer = ref.format === 'html' ? await pdfFromHtml(ref.body, { forSigning }) : await pdfFromText(ref.body)
-  const pageCount = (buffer.toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length || 1
-  return { buffer, fileName: `Contract - ${name} v${ref.version}.pdf`, pageCount }
+  const buffer = ref.format === 'html' ? await pdfFromHtml(ref.body) : await pdfFromText(ref.body)
+  return { buffer, fileName: `Contract - ${name} v${ref.version}.pdf` }
 }
 
 // --- Booking agreement (the no-e-signature route) ---------------------------
@@ -410,139 +399,4 @@ export function bookingAgreementTemplate(projectId, { variant = 'standard' } = {
   const project = loadAll().projects.find((p) => p.id === projectId)
   if (!project) throw new Error('Project not found.')
   return buildContractBody(project, { templateHtml: bookingTemplateHtml({ variant }) }).html
-}
-
-// --- E-signature (SignWell) orchestration -----------------------------------
-function findVersion(projectId, id) {
-  const d = readContracts()
-  const ref = (d.contracts[projectId] || []).find((c) => c.id === id)
-  if (!ref) throw new Error('Contract version not found.')
-  return { d, ref }
-}
-
-// Render the signing PDF (with the text tag) and send it to the signer via SignWell.
-export async function sendForSignature(projectId, id, { signerName, signerEmail } = {}) {
-  if (!esign.isConfigured()) throw new Error('SignWell is not connected.')
-  const to = String(signerEmail || '').trim()
-  if (!to) throw new Error("Enter the signer's email address.")
-  const { d, ref } = findVersion(projectId, id)
-  if (ref.format !== 'html') throw new Error('Generate a fresh contract version before sending for e-signature.')
-  const project = loadAll().projects.find((p) => p.id === projectId)
-  const clientName = String(signerName || project?.client || 'Client').trim()
-  const { buffer, pageCount } = await contractPdf(projectId, id, { forSigning: true })
-  // Place the signer's signature field next to the "Client signature:" line, which sits at
-  // the top margin of the last page (see the forSigning layout above).
-  const fields = [[{ type: 'signature', recipient_id: '1', page: pageCount, x: 170, y: 52, width: 180, height: 26, required: true }]]
-  const doc = await esign.createDocument({
-    name: `Contract - ${project?.client || clientName} v${ref.version}`,
-    fileName: `Contract - ${project?.client || clientName}.pdf`,
-    fileBase64: buffer.toString('base64'),
-    signerName: clientName,
-    signerEmail: to,
-    fields,
-  })
-  ref.esign = {
-    id: doc.id || doc.document_id || '',
-    status: doc.status || 'sent',
-    signerName: clientName,
-    signerEmail: to,
-    testMode: esign.isTestMode(),
-    sentAt: new Date().toISOString(),
-    signedAt: '',
-  }
-  if (ref.status === 'draft') ref.status = 'sent'
-  await persistContract(projectId, d)
-  return ref
-}
-
-// The performer (Document Sender) side of the SignWell template, auto-signed.
-const SENDER = { name: 'Michael Bloemeke', email: 'michael@michaelbloemeke.com' }
-
-// Send a contract by summoning a SignWell template and prefilling its fields from the
-// project. Stores a per-project record (with an `esign` block so refresh/signed-PDF reuse
-// the existing polling + download code). templateId/label come from the picker.
-export async function sendContractFromTemplate(projectId, { templateId, templateLabel, signerName, signerEmail } = {}) {
-  if (!esign.isConfigured()) throw new Error('SignWell is not connected.')
-  const to = String(signerEmail || '').trim()
-  if (!to) throw new Error("Enter the client's email address.")
-  if (!templateId) throw new Error('Pick a contract template to send.')
-  const project = loadAll().projects.find((p) => p.id === projectId)
-  if (!project) throw new Error('Project not found.')
-
-  const fee = project.totalFee ? '$' + Math.round(Number(project.totalFee)).toLocaleString('en-US') : ''
-  const email0 = String(project.contactEmails || '').split(/[,;]/)[0].trim()
-  const phone0 = String(project.contactPhones || '').split(/[,;]/)[0].trim()
-  const clientContact = [project.client, email0, phone0].filter(Boolean).join(', ')
-  const todayISO = new Date().toISOString().slice(0, 10)
-  // Only prefill fields we actually have a value for. Sending an empty string would
-  // pre-fill the field as blank; OMITTING it instead leaves the template field in its
-  // natural state, so any field configured in SignWell as the Client's + Required will
-  // force the client to fill it before they can sign (e.g. a venue we don't know yet).
-  const templateFields = [
-    { api_id: 'client_contact', value: clientContact },
-    { api_id: 'contract_date', value: fmtDate(todayISO) },
-    { api_id: 'event_date', value: fmtDate(project.eventDate) },
-    { api_id: 'event_location', value: String(project.eventLocation || '') },
-    { api_id: 'show_start_time', value: String(project.showStartTime || '') },
-    { api_id: 'services_description', value: String(project.performanceStyle || '') },
-    { api_id: 'booking_fee', value: fee },
-  ].filter((f) => String(f.value || '').trim() !== '')
-  const clientName = String(signerName || project.client || 'Client').trim()
-  const recipients = [
-    { id: '1', placeholder_name: 'Document Sender', name: SENDER.name, email: SENDER.email },
-    { id: '2', placeholder_name: 'Client', name: clientName, email: to },
-  ]
-  const doc = await esign.createDocumentFromTemplate({
-    templateId,
-    recipients,
-    templateFields,
-    name: `Contract - ${project.client}`,
-  })
-  const d = readContracts()
-  const list = Array.isArray(d.contracts[projectId]) ? d.contracts[projectId] : []
-  const ref = {
-    id: crypto.randomBytes(8).toString('hex'),
-    templateId,
-    templateLabel: templateLabel || 'Contract',
-    createdAt: new Date().toISOString(),
-    esign: {
-      id: doc.id || '',
-      status: doc.status || 'sent',
-      signerName: clientName,
-      signerEmail: to,
-      testMode: esign.isTestMode(),
-      sentAt: new Date().toISOString(),
-      viewedAt: '',
-      signedAt: '',
-    },
-  }
-  d.contracts[projectId] = [...list, ref]
-  await persistContract(projectId, d)
-  return ref
-}
-
-// Poll SignWell for the latest status; mark signed when complete.
-export async function refreshSignature(projectId, id) {
-  const { d, ref } = findVersion(projectId, id)
-  if (!ref.esign || !ref.esign.id) throw new Error('No signature request on this contract version.')
-  const doc = await esign.getDocument(ref.esign.id)
-  const st = String(doc.status || '').toLowerCase()
-  ref.esign.status = doc.status || ref.esign.status
-  // "Viewed" (or any later state) means the client has opened it at least once.
-  const viewed = ['viewed', 'pending', 'in progress', 'completed', 'signed'].includes(st)
-  if (viewed && !ref.esign.viewedAt) ref.esign.viewedAt = new Date().toISOString()
-  const done = st === 'completed' || st === 'signed' || doc.completed === true
-  if (done && !ref.esign.signedAt) ref.esign.signedAt = new Date().toISOString()
-  await persistContract(projectId, d)
-  return ref
-}
-
-// Fetch the completed signed PDF bytes from SignWell.
-export async function signedContractPdf(projectId, id) {
-  const { ref } = findVersion(projectId, id)
-  if (!ref.esign || !ref.esign.id) throw new Error('No signature request on this contract version.')
-  const project = loadAll().projects.find((p) => p.id === projectId)
-  const name = (project?.client || 'contract').replace(/[^\w.-]+/g, '-')
-  const buffer = await esign.completedPdf(ref.esign.id)
-  return { buffer, fileName: `Contract - ${name} v${ref.version} (signed).pdf` }
 }

@@ -459,7 +459,7 @@ export async function loadStatusNotifications(): Promise<StatusNotification[]> {
   if (!res.ok) return []
   return ((await res.json()).notifications ?? []) as StatusNotification[]
 }
-// Runs the server-side sweep (polls QuickBooks + SignWell) and returns the current unseen list.
+// Runs the server-side sweep (polls QuickBooks) and returns the current unseen list.
 export async function checkStatusNotifications(): Promise<StatusNotification[]> {
   const res = await fetch('/api/notifications/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
   if (!res.ok) return []
@@ -573,24 +573,10 @@ export async function disconnectQuickBooks(): Promise<void> {
 // --- Contracts ---------------------------------------------------------------
 export type ContractStatus = 'draft' | 'sent'
 export type ContractField = { label: string; value: string }
-export type EsignInfo = {
-  id: string
-  status: string
-  signerName: string
-  signerEmail: string
-  testMode: boolean
-  sentAt: string
-  viewedAt?: string
-  signedAt: string
-}
 export type ContractVersion = {
   id: string
   createdAt: string
-  esign?: EsignInfo
-  // Current (SignWell-template) records:
-  templateId?: string
-  templateLabel?: string
-  // Legacy (in-CRM generated) fields, kept optional for old records:
+  // Kept optional for old records:
   version?: number
   status?: ContractStatus
   includeMedia?: boolean
@@ -598,7 +584,6 @@ export type ContractVersion = {
   body?: string
   sentAt?: string
 }
-export type EsignStatus = { configured: boolean; testMode: boolean }
 
 export async function loadContracts(): Promise<Record<string, ContractVersion[]>> {
   const res = await fetch('/api/contracts')
@@ -1008,64 +993,6 @@ export async function retireProposal(projectId: string): Promise<ProposalStatus>
 // Also re-arms the first-view alert; see resetProposalViews in crm-proposals.mjs.
 export async function resetProposalViews(projectId: string): Promise<ProposalStatus> {
   return postJsonStrict('/api/proposal/reset-views', { projectId }, 'Could not reset the view count')
-}
-
-export async function loadEsignStatus(): Promise<EsignStatus> {
-  const res = await fetch('/api/esign')
-  if (!res.ok) throw new Error(`Failed to load e-sign status (${res.status})`)
-  const d = await res.json()
-  return d.status ?? { configured: false, testMode: true }
-}
-export async function sendContractForSignature(
-  projectId: string,
-  id: string,
-  signerName: string,
-  signerEmail: string,
-): Promise<ContractVersion> {
-  const res = await fetch('/api/contracts/send-signature', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId, id, signerName, signerEmail }),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Failed to send for signature (${res.status})`)
-  return data.contract as ContractVersion
-}
-export async function refreshContractSignature(projectId: string, id: string): Promise<ContractVersion> {
-  const res = await fetch('/api/contracts/refresh-signature', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId, id }),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Failed to refresh signature status (${res.status})`)
-  return data.contract as ContractVersion
-}
-export function signedContractPdfUrl(projectId: string, id: string): string {
-  return `/api/contracts/signed-pdf?projectId=${encodeURIComponent(projectId)}&id=${encodeURIComponent(id)}`
-}
-export type SignwellTemplate = { id: string; name: string }
-export async function loadContractTemplates(): Promise<SignwellTemplate[]> {
-  const res = await fetch('/api/contract-templates')
-  if (!res.ok) throw new Error(`Failed to load contract templates (${res.status})`)
-  const d = await res.json()
-  return d.templates ?? []
-}
-export async function sendContract(
-  projectId: string,
-  templateId: string,
-  templateLabel: string,
-  signerName: string,
-  signerEmail: string,
-): Promise<ContractVersion> {
-  const res = await fetch('/api/contracts/send', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ projectId, templateId, templateLabel, signerName, signerEmail }),
-  })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `Failed to send contract (${res.status})`)
-  return data.contract as ContractVersion
 }
 
 // --- Default contract template (Settings) ------------------------------------

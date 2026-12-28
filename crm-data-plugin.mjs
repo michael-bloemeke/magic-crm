@@ -93,10 +93,6 @@ import {
   setContractStatus,
   deleteContract,
   contractPdf,
-  sendForSignature,
-  refreshSignature,
-  signedContractPdf,
-  sendContractFromTemplate,
   bookingAgreementPdf,
 } from './crm-contracts.mjs'
 import { loadUnseenNotifications, addNotification, markNotificationSeen, dismissProjectNotifications } from './crm-notifications.mjs'
@@ -112,7 +108,6 @@ import {
   draftReply as claudeDraftReply,
   chat as claudeChat,
 } from './crm-claude.mjs'
-import { status as esignStatus, listTemplates as esignListTemplates } from './crm-esign.mjs'
 import {
   defaultTemplateHtml,
   FIELD_DEFS as CONTRACT_FIELD_DEFS,
@@ -1026,35 +1021,11 @@ export function crmDataPlugin() {
             label: NOTIF_LABELS[e.kind] || e.kind,
           }))
       }
-      // Poll SignWell + QuickBooks for status transitions and record any NEWLY detected ones (only a
-      // transition that happens during this sweep fires, so pre-existing signed/paid states do not
+      // Poll QuickBooks for status transitions and record any NEWLY detected ones (only a
+      // transition that happens during this sweep fires, so pre-existing paid states do not
       // spam). Each item is wrapped in try/catch so one unreachable service does not break the sweep.
       const sweepStatusNotifications = async () => {
         const active = new Set(loadAll().projects.filter((p) => p.bucket === 'active').map((p) => p.id))
-        let contracts = {}
-        try {
-          contracts = loadContracts()
-        } catch {
-          contracts = {}
-        }
-        for (const [projectId, versions] of Object.entries(contracts)) {
-          if (!active.has(projectId)) continue
-          for (const v of versions || []) {
-            const e = v && v.esign
-            if (!e || !e.id || e.signedAt) continue
-            const stLower = String(e.status || '').toLowerCase()
-            if (['declined', 'expired', 'bounced', 'canceled', 'cancelled', 'error'].includes(stLower)) continue
-            const had = { viewed: !!e.viewedAt, signed: !!e.signedAt }
-            try {
-              const ref = await refreshSignature(projectId, v.id)
-              const ne = (ref && ref.esign) || {}
-              if (!had.viewed && ne.viewedAt) await addNotification(projectId, 'contract-viewed', v.id)
-              if (!had.signed && ne.signedAt) await addNotification(projectId, 'contract-signed', v.id)
-            } catch {
-              /* SignWell unreachable / not configured for this one; skip */
-            }
-          }
-        }
         let invoices = {}
         try {
           invoices = qbLoadInvoices()
@@ -1727,54 +1698,6 @@ export function crmDataPlugin() {
         withbody(req, res, async (b) => await saveLibrary({ styles: b.styles, packages: b.packages }))
       })
 
-      server.middlewares.use('/api/contracts/send-signature', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => ({ contract: await sendForSignature(b.projectId, b.id, { signerName: b.signerName, signerEmail: b.signerEmail }) }))
-      })
-      server.middlewares.use('/api/contracts/refresh-signature', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => ({ contract: await refreshSignature(b.projectId, b.id) }))
-      })
-      // Send a contract by summoning a SignWell template (the current approach).
-      server.middlewares.use('/api/contracts/send', (req, res, next) => {
-        if (req.method !== 'POST') return next()
-        withbody(req, res, async (b) => ({
-          contract: await sendContractFromTemplate(b.projectId, {
-            templateId: b.templateId,
-            templateLabel: b.templateLabel,
-            signerName: b.signerName,
-            signerEmail: b.signerEmail,
-          }),
-        }))
-      })
-      // The SignWell templates available to send (for the contract picker).
-      server.middlewares.use('/api/contract-templates', (req, res, next) => {
-        if (req.method !== 'GET') return next()
-        esignListTemplates()
-          .then((templates) => {
-            res.setHeader('Content-Type', 'application/json')
-            res.end(JSON.stringify({ templates }))
-          })
-          .catch((e) => {
-            res.statusCode = 500
-            res.end(JSON.stringify({ error: String(e?.message || e) }))
-          })
-      })
-      server.middlewares.use('/api/contracts/signed-pdf', (req, res, next) => {
-        if (req.method !== 'GET') return next()
-        const url = new URL(req.originalUrl || req.url, 'http://localhost:5199')
-        signedContractPdf(url.searchParams.get('projectId') || '', url.searchParams.get('id') || '')
-          .then(({ buffer, fileName }) => {
-            res.setHeader('Content-Type', 'application/pdf')
-            res.setHeader('Content-Disposition', `inline; filename="${fileName}"`)
-            res.end(buffer)
-          })
-          .catch((e) => {
-            res.statusCode = 500
-            res.setHeader('Content-Type', 'text/html')
-            res.end(`<body style="font-family:sans-serif;padding:40px"><h2>Couldn't load the signed contract</h2><p>${String(e?.message || e)}</p></body>`)
-          })
-      })
       server.middlewares.use('/api/contract-template', (req, res, next) => {
         if (req.method === 'GET') {
           try {
@@ -1803,16 +1726,6 @@ export function crmDataPlugin() {
           await saveConfig({ contractTemplate: b.template == null ? '' : String(b.template) })
           return { ok: true }
         })
-      })
-      server.middlewares.use('/api/esign', (req, res, next) => {
-        if (req.method !== 'GET') return next()
-        try {
-          res.setHeader('Content-Type', 'application/json')
-          res.end(JSON.stringify({ status: esignStatus() }))
-        } catch (e) {
-          res.statusCode = 500
-          res.end(JSON.stringify({ error: String(e?.message || e) }))
-        }
       })
       server.middlewares.use('/api/contracts', (req, res, next) => {
         if (req.method === 'GET') {

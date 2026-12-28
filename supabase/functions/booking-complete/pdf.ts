@@ -24,6 +24,13 @@ const MUTED = rgb(0.42, 0.39, 0.35);
 const RULE = rgb(0.72, 0.68, 0.62);
 
 const BRAND = "Michael Bloemeke - Award-Winning Magician";
+// The business name changed on 2026-12-28 (Michael: "don't change anything that has gone out to clients
+// already, but just going forward"). This renderer also redraws OLD signed agreements when Michael opens
+// one, so an agreement signed before the change keeps the name the client signed under.
+const OLD_BRAND = "THE AWARD-WINNING MAGIC OF MICHAEL BLOEMEKE";
+const RENAMED_AT = Date.parse("2026-12-28T16:25:00Z"); // 11:25 AM Eastern, when this went live
+const brandFor = (sig: Signature | null) =>
+  sig && Date.parse(sig.signedAt) < RENAMED_AT ? OLD_BRAND : BRAND;
 const TITLE = "PERFORMANCE SERVICES AGREEMENT";
 
 export interface Fonts {
@@ -216,7 +223,7 @@ export async function buildAgreementPdf(opts: {
 
   // --- Page 2+: the agreement ----------------------------------------------
   w.newPage();
-  w.text(BRAND, { size: 11.5, font: "bold" });
+  w.text(brandFor(opts.signature), { size: 11.5, font: "bold" });
   w.y -= 2;
   w.text(TITLE, { size: 15, font: "bold" });
   w.y -= 2;

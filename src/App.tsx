@@ -751,8 +751,8 @@ function App() {
     dismissInquiry(blockId).catch(() => {})
   }
 
-  // Poll for status-change notifications (invoice paid, contract viewed/signed). The sweep runs on
-  // the server (polls QuickBooks + SignWell); here we just refresh the bell list on a timer.
+  // Poll for status-change notifications (an invoice getting paid). The sweep runs on the server
+  // (polls QuickBooks); here we just refresh the bell list on a timer.
   useEffect(() => {
     let alive = true
     const run = async () => {

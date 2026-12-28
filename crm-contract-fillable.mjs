@@ -1,6 +1,6 @@
 // Fillable-PDF contracts: the no-e-signature-service route.
 //
-// Instead of paying SignWell to collect a signature, the CRM builds a PDF that has REAL form fields
+// Instead of paying a signing service to collect a signature, the CRM builds a PDF that has REAL form fields
 // in it (an AcroForm, the standard PDF feature). Michael emails it, the client opens it in Preview /
 // Acrobat / Chrome, types straight into the boxes, ticks the approval box, types their name at the
 // bottom, saves, and emails it back.
