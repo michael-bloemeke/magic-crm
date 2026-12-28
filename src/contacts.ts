@@ -1,25 +1,18 @@
+import { relationships } from '../mobile/contact-core.js'
 import type { Contact, ProjectLinks, Relationship } from './api'
 import type { Project } from './pipeline'
 
 // Shared contact metadata + project-linking helpers, used by the Contacts page,
 // the contact drawer, and the archive/complete dialogs so they all agree.
 
-// Relationship options in display order. 'active' (blue) = in the pipeline now;
-// yes/no/maybe are the durable post-pipeline dispositions.
-export const RELATIONSHIP_OPTIONS: { v: Exclude<Relationship, ''>; label: string; color: string }[] = [
-  { v: 'active', label: 'Active', color: '#0e7490' },
-  { v: 'yes', label: 'Yes', color: 'var(--color-umb-booked)' },
-  // Amber, not the accent: the accent is now blue and would have collided with "Active".
-  { v: 'maybe', label: 'Maybe', color: '#b45309' },
-  { v: 'no', label: 'No', color: '#dc2626' },
-]
-
+export const RELATIONSHIP_OPTIONS = relationships.map(r =>
+  r.v === 'yes' ? { ...r, color: 'var(--color-umb-booked)' } : r,
+)
 export const REL_COLOR: Record<string, string> = Object.fromEntries(
   RELATIONSHIP_OPTIONS.map((o) => [o.v, o.color]),
 )
-
-// All filter values for the Contacts list (including "all").
-export const REL_FILTER_VALUES: (Relationship | 'all')[] = ['all', 'active', 'yes', 'maybe', 'no']
+export type ContactFilter = Relationship | 'all' | 'outreach'
+export const REL_FILTER_VALUES: ContactFilter[] = ['all', 'outreach', ...relationships.map(r => r.v)]
 
 // The contacts attached to a single project, from the explicit stored links
 // (links[projectId] = contact ids). Order follows the stored link order.

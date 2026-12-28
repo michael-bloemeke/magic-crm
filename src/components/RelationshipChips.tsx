@@ -1,9 +1,7 @@
 import type { Relationship } from '../api'
 import { RELATIONSHIP_OPTIONS } from '../contacts'
 
-// The Active / Yes / Maybe / No relationship toggle. Clicking the active one
-// clears it. Shared by the contact drawer and the archive/complete dialogs.
-
+// Shared by contact details and the archive and completion dialogs.
 export function RelationshipChips({
   value,
   onChange,
@@ -19,6 +17,7 @@ export function RelationshipChips({
           <button
             key={r.v}
             type="button"
+            aria-pressed={active}
             onClick={() => onChange(active ? '' : r.v)}
             className="rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors"
             style={

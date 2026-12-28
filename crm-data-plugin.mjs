@@ -121,6 +121,7 @@ import { saveAttachment, deleteAttachment } from './crm-email-attachments.mjs'
 import { loadContacts, addContact, updateContact, deleteContact } from './crm-contacts.mjs'
 import {
   loadLinks,
+  matchProjectContact,
   seedLinksIfNeeded,
   linkContact,
   unlinkContact,
@@ -585,19 +586,11 @@ export function crmDataPlugin() {
               .split(/[,;]/)
               .map((s) => s.trim())
               .filter(Boolean)
-          const norm = (s) => String(s || '').trim().toLowerCase()
           const name = split(b.contactNames)[0] || ''
           const emails = split(b.contactEmails).filter((e) => e.includes('@'))
           const phones = split(b.contactPhones)
           if (name || emails.length) {
-            // Reuse an existing contact if one matches by email or name; else create.
-            const contacts = loadContacts()
-            let match = null
-            for (const e of emails) {
-              match = contacts.find((c) => c.emails.some((x) => norm(x) === norm(e)))
-              if (match) break
-            }
-            if (!match && name) match = contacts.find((c) => norm(c.name) === norm(name))
+            const match = matchProjectContact(loadContacts(), { name, emails, phones, contactId: b.contactId })
             const contact =
               match || (await addContact({ name: name || emails[0], emails, phones, type: 'client', relationship: 'active' }))
             await setProjectContacts(project.id, [contact.id])

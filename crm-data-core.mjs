@@ -1409,6 +1409,7 @@ function moveBetween(from, to, id, mutate) {
 
 export async function archiveProject({ id, reason }) {
   const r = String(reason || '').trim()
+  if (!r) throw new Error('Enter an archive reason.')
   if (CRM_STORE === 'supabase') {
     const row = getCachedProjects().find((p) => p.id === id && (str(p.bucket) || 'active') === 'active')
     if (!row) throw new Error(`project not found in active: ${id}`)

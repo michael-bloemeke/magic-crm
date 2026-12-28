@@ -12,9 +12,9 @@ import {
   type Contact,
   type ContactType,
   type ProjectLinks,
-  type Relationship,
 } from '../api'
-import { linkedProjectsFor, REL_COLOR, REL_FILTER_VALUES } from '../contacts'
+import { outreachAddresses } from '../../mobile/contact-core.js'
+import { type ContactFilter, linkedProjectsFor, REL_COLOR, REL_FILTER_VALUES } from '../contacts'
 import { phoneDigits } from '../phone'
 import { ContactDetail } from './ContactDetail'
 
@@ -35,7 +35,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [typeFilter, setTypeFilter] = useState<ContactType | 'all'>('all')
-  const [relFilter, setRelFilter] = useState<Relationship | 'all'>('all')
+  const [relFilter, setRelFilter] = useState<ContactFilter>('all')
   const [tagLibrary, setTagLibrary] = useState<string[]>([])
   const [links, setLinks] = useState<ProjectLinks>({})
 
@@ -83,11 +83,12 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
     return byCount
   }, [list, projects, links])
 
+  const outreach = useMemo(() => outreachAddresses(contacts ?? []), [contacts])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return list
       .filter((c) => (typeFilter === 'all' ? true : c.type === typeFilter))
-      .filter((c) => (relFilter === 'all' ? true : c.relationship === relFilter))
+      .filter((c) => relFilter === 'all' || (relFilter === 'outreach' ? outreach.has(c.id) : c.relationship === relFilter))
       .filter((c) => {
         if (!q) return true
         const hay = [c.name, c.emails.join(' '), c.phones.join(' '), c.notes, c.tags.join(' ')].join(' ').toLowerCase()
@@ -98,7 +99,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
         return false
       })
       .sort((a, b) => a.name.localeCompare(b.name))
-  }, [list, query, typeFilter, relFilter])
+  }, [list, query, typeFilter, relFilter, outreach])
 
   const selected = list.find((c) => c.id === selectedId) ?? null
 
@@ -159,13 +160,18 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
           <Chip
             key={r}
             active={relFilter === r}
-            label={r === 'all' ? 'All relationships' : r}
+            label={r === 'all' ? 'All relationships' : r || 'Unclassified'}
             color={r !== 'all' ? REL_COLOR[r] : undefined}
             onClick={() => setRelFilter(r)}
           />
         ))}
       </div>
 
+      {relFilter === 'outreach' && (
+        <p className="mb-3 text-[12px] text-muted">
+          {filtered.length} clients with email to review. Excludes Blacklist, bounced addresses and existing do-not-contact flags.
+        </p>
+      )}
       {!contacts ? (
         <p className="animate-pulse text-[13px] text-faint">Loading contacts…</p>
       ) : list.length === 0 ? (
@@ -199,11 +205,12 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
               {c.relationship ? (
                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: REL_COLOR[c.relationship] }} title={`Relationship: ${c.relationship}`} />
               ) : (
-                <span className="h-2 w-2 shrink-0 rounded-full border border-line" title="No relationship set" />
+                <span className="h-2 w-2 shrink-0 rounded-full border border-line" title="Unclassified" />
               )}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <span className="truncate text-[14px] text-parchment">{c.name}</span>
+                  {c.relationship === 'blacklist' && <span className="text-xs font-medium text-parchment">No outreach</span>}
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
                     {c.type}
                   </span>
@@ -213,7 +220,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
                     </span>
                   ))}
                 </div>
-                <p className="mt-0.5 truncate text-[11.5px] text-faint">{c.emails[0] || c.phones[0] || 'No contact info'}</p>
+                <p className="mt-0.5 truncate text-[11.5px] text-faint">{(relFilter === 'outreach' ? outreach.get(c.id)?.[0] : c.emails[0]) || c.phones[0] || 'No contact info'}</p>
               </div>
               {counts[c.id] > 0 && (
                 <span className="shrink-0 text-[11px] tabular-nums text-muted">

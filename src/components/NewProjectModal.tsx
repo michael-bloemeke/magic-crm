@@ -25,6 +25,7 @@ export function NewProjectModal({ open, contacts, categories, onClose, onCreated
   const [eventDate, setEventDate] = useState('')
   const [fee, setFee] = useState('')
   const [location, setLocation] = useState('')
+  const [picked, setPicked] = useState<ContactOpt | null>(null)
   const [contactName, setContactName] = useState('')
   const [contactEmail, setContactEmail] = useState('')
   const [contactPhone, setContactPhone] = useState('')
@@ -40,6 +41,7 @@ export function NewProjectModal({ open, contacts, categories, onClose, onCreated
     setEventDate('')
     setFee('')
     setLocation('')
+    setPicked(null)
     setContactName('')
     setContactEmail('')
     setContactPhone('')
@@ -88,6 +90,8 @@ export function NewProjectModal({ open, contacts, categories, onClose, onCreated
         eventDate,
         totalFee: fee,
         eventLocation: location,
+        contactId: picked && picked.name === contactName && picked.email === contactEmail && picked.phone === contactPhone
+          ? picked.key : undefined,
         contactNames: contactName,
         contactEmails: contactEmail,
         contactPhones: contactPhone,
@@ -176,6 +180,7 @@ export function NewProjectModal({ open, contacts, categories, onClose, onCreated
                     <ContactSearchPicker
                       contacts={options}
                       onPick={(c) => {
+                        setPicked(c)
                         setContactName(c.name)
                         setContactEmail(c.email)
                         setContactPhone(c.phone)

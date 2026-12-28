@@ -1,8 +1,6 @@
 // Contacts: first-class people/orgs (clients, vendors, associates), separate
-// from projects. A contact can exist with zero projects (e.g. a vendor you've
-// only emailed). Projects are LINKED to a contact by matching email/name; that
-// link is derived on the client, not stored, so renaming a project can't break it.
-
+// from projects. Explicit contact_links rows preserve associations on rename.
+import { normalizeRelationship } from './mobile/contact-core.js'
 import fs from 'node:fs'
 import path from 'node:path'
 import crypto from 'node:crypto'
@@ -20,11 +18,6 @@ import {
 const CONTACTS_FILE = path.join(RECORDS_DIR, 'crm-contacts.json')
 
 const TYPES = ['client', 'vendor', 'associate', 'other']
-// 'active' = still in the pipeline (an open project). yes/no/maybe are the
-// durable dispositions Michael assigns once a client LEAVES the pipeline
-// (archived/completed). So a contact is 'active' while working, then he tags
-// them yes/no/maybe at archive/complete time.
-const RELATIONSHIPS = ['yes', 'no', 'maybe', 'active', '']
 const ENGAGEMENTS = ['emailed', 'collaborated', '']
 
 function readJson(file, fallback) {
@@ -49,7 +42,7 @@ function meta() {
     file: 'crm-contacts.json',
     owner: 'Magic CRM app (~/Desktop/Claude/Business/Bloom CRM)',
     purpose:
-      'First-class contacts (clients, vendors, associates). relationship = durable yes/no/maybe client disposition; type = client/vendor/associate/other; engagement = emailed/collaborated (for vendors/associates); tags = free-form; notes = free text. Projects are linked by email/name match (not stored here).',
+      'First-class contacts (clients, vendors, associates). relationship = active/yes/no/maybe/blacklist or empty for unclassified; type = client/vendor/associate/other; engagement = emailed/collaborated (for vendors/associates); tags = free-form; notes = free text. Projects use explicit links.',
     cowork_guidance: 'Safe to read. The CRM manages this file.',
     shape: 'id, name, emails[], phones[], type, relationship, engagement, tags[], notes, createdAt, updatedAt',
   }
@@ -76,7 +69,7 @@ function normalizeContact(c) {
     emails: list(c.emails),
     phones: list(c.phones).map(formatPhone),
     type: TYPES.includes(c.type) ? c.type : 'client',
-    relationship: RELATIONSHIPS.includes(c.relationship) ? c.relationship : '',
+    relationship: normalizeRelationship(c.relationship),
     engagement: ENGAGEMENTS.includes(c.engagement) ? c.engagement : '',
     tags: list(c.tags),
     notes: String(c.notes || ''),

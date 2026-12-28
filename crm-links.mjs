@@ -16,6 +16,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { RECORDS_DIR, loadAll } from './crm-data-core.mjs'
 import { loadContacts, addContact } from './crm-contacts.mjs'
+import { normalizeRelationship } from './mobile/contact-core.js'
 import { formatPhone } from './crm-phone.mjs'
 import {
   CRM_STORE,
@@ -191,13 +192,38 @@ function buildSeedContactRow({ name, emails, phones, relationship }) {
     emails: cleanEmails,
     phones: cleanPhones,
     type: 'client',
-    relationship: ['yes', 'no', 'maybe', 'active', ''].includes(relationship) ? relationship : '',
+    relationship: normalizeRelationship(relationship),
     engagement: '',
     tags: [],
     notes: '',
     created_at: now,
     updated_at: now,
   }
+}
+
+// Match the inquiry form's rule. Name alone is insufficient, and each supplied
+// channel must match. A user picking an existing card can still link it by ID.
+function contactIdentity(c) {
+  return { id: c.id, name: normName(c.name), emails: list(c.emails).map(norm), phones: list(c.phones).map(digits) }
+}
+
+function findMatch(pool, name, emails, phones) {
+  const n = normName(name)
+  const es = emails.map(norm).filter(Boolean)
+  const ps = phones.map(digits).filter(Boolean)
+  if (!n || (!es.length && !ps.length)) return null
+  const matches = pool.filter(c =>
+    c.name === n &&
+    (!es.length || es.some(e => c.emails.includes(e))) &&
+    (!ps.length || ps.some(x => c.phones.includes(x))))
+  return matches.length === 1 ? matches[0].id : null
+}
+
+export function matchProjectContact(contacts, { name, emails, phones, contactId }) {
+  const picked = contactId && contacts.find(c => c.id === contactId)
+  if (picked) return picked
+  const id = findMatch(contacts.map(contactIdentity), name, emails, phones)
+  return id ? contacts.find(c => c.id === id) : null
 }
 
 // SUPABASE seeding. Runs inside the READ path (called by loadLinks -> loadContacts handler and the
@@ -210,35 +236,7 @@ function seedLinksSupabase() {
   const projects = loadAll().projects
   const contacts = loadContacts() // normalized, from cache
 
-  // ⚠️ REUSE RULE (Michael, 2026-10-14): an existing contact is reused only when the NAME, the
-  // EMAIL and the PHONE all match it. A detail the project does not have is not compared, but a name
-  // alone is never enough. This used to reuse on any one email, or failing that on the name alone,
-  // which could fold a same-name stranger into a past client's card. The website inquiry edge
-  // function applies the same rule; keep the two in step.
-  const pool = []
-  const reindexContact = (c) => {
-    pool.push({
-      id: c.id,
-      name: normName(c.name),
-      emails: list(c.emails).map(norm),
-      phones: list(c.phones).map(digits),
-    })
-  }
-  for (const c of contacts) reindexContact(c)
-  const findMatch = (name, emails, phones) => {
-    const n = normName(name)
-    const es = emails.map(norm)
-    const ps = phones.map(digits).filter(Boolean)
-    if (!n || (!es.length && !ps.length)) return null
-    const hit = pool.find(
-      (c) =>
-        c.name === n &&
-        (!es.length || es.some((e) => c.emails.includes(e))) &&
-        (!ps.length || ps.some((x) => c.phones.includes(x))),
-    )
-    return hit ? hit.id : null
-  }
-
+  const pool = contacts.map(contactIdentity)
   // seeded set = projects whose links_seeded flag is true (the definitive "initialized" record).
   const seeded = new Set(getCachedProjects().filter((p) => p.links_seeded).map((p) => p.id))
 
@@ -249,7 +247,7 @@ function seedLinksSupabase() {
     const names = list(p.contactNames)
     const name = names[0] || p.client || ''
 
-    let contactId = findMatch(name, emails, list(p.contactPhones))
+    let contactId = findMatch(pool, name, emails, list(p.contactPhones))
     if (!contactId && (name || emails.length)) {
       // Create the contact synchronously in the cache; fire-and-forget the Supabase write.
       const row = buildSeedContactRow({
@@ -261,7 +259,7 @@ function seedLinksSupabase() {
       cacheUpsertContact(row)
       sbUpsertContact(row).catch((err) => console.error('[crm-links] seed upsertContact failed:', err?.message || err))
       // Index the new contact (mirror normalizeContact's phone form so lookups match a later read).
-      reindexContact({ id: row.id, name: row.name, emails: row.emails, phones: row.phones })
+      pool.push(contactIdentity(row))
       contactId = row.id
     }
 

@@ -14,10 +14,8 @@ import { RelationshipChips } from './RelationshipChips'
 import { TagEditor } from './TagEditor'
 
 // Shown inside the archive/complete dialogs: the client(s) on this project, with
-// their relationship (Active/Yes/Maybe/No) and tags, editable on the spot. This
-// is the moment a client leaves the pipeline, so it's where Michael reassigns
-// 'active' to a durable yes/no/maybe and adds any tags. Loading contacts also
-// triggers the server-side auto-sync, so a brand-new project's contact exists.
+// their relationship and tags, editable independently of the project outcome.
+// Loading contacts also runs the initial contact sync for new projects.
 
 export function ContactTagger({ project }: { project: Project }) {
   const [contacts, setContacts] = useState<Contact[] | null>(null)

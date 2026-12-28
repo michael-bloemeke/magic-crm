@@ -1,3 +1,4 @@
+import type { Relationship } from '../mobile/contact-core.js'
 import type { PipelineStructure, Project } from './pipeline'
 
 // Reads the live project records (served by the crm-data Vite plugin in dev).
@@ -193,9 +194,7 @@ export async function saveProjectField(id: string, field: string, value: string)
 // --- Contacts ----------------------------------------------------------------
 
 export type ContactType = 'client' | 'vendor' | 'associate' | 'other'
-// 'active' = currently in the pipeline; yes/no/maybe = durable disposition once
-// the client has left the pipeline (set when archiving/completing).
-export type Relationship = 'yes' | 'no' | 'maybe' | 'active' | ''
+export type { Relationship }
 export type Engagement = 'emailed' | 'collaborated' | ''
 export type Contact = {
   id: string
@@ -270,6 +269,7 @@ export async function unlinkContact(projectId: string, contactId: string): Promi
 // --- Create a project --------------------------------------------------------
 
 export async function createProject(input: {
+  contactId?: string
   clientName: string
   eventType?: string
   stageId?: string

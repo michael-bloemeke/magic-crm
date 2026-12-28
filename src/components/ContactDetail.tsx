@@ -1,3 +1,4 @@
+import { relationshipHelp } from '../../mobile/contact-core.js'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { EVENT_TYPE_ACCENT, formatEventDate, type Project } from '../pipeline'
@@ -97,7 +98,7 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
                 <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-brass-dim">Relationship</h3>
                 <RelationshipChips value={contact.relationship} onChange={(v) => onChange({ relationship: v })} />
                 <p className="mt-1.5 text-[11px] text-faint">
-                  Active = in the pipeline now. Yes / Maybe / No is the lasting call once they've left it.
+                  {relationshipHelp}
                 </p>
               </section>
 

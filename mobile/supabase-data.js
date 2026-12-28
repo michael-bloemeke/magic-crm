@@ -23,6 +23,7 @@
 //
 // To update: re-fetch the bundle from esm.sh, re-point its /node/*.mjs imports at ./node-*.js, and
 // check the closure again. Deliberately a manual, visible step rather than an automatic one.
+import { normalizeRelationship } from './contact-core.js'
 import { createClient } from './vendor/supabase-js.js'
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js'
 import { normalizeDoc, sortDocs, packingId } from './showbuilder-core.js'
@@ -753,7 +754,6 @@ export async function setStage(projectId, stageId, structure, payments) {
 // directly by id. updateContact patches an allow-listed set (name, relationship, tags, notes, emails,
 // phones), normalizing phones the same way as the desktop and bumping updated_at. emails/phones/tags
 // are jsonb arrays. Mirrors updateContact() in crm-contacts.mjs (the fields the phone exposes).
-const CONTACT_RELATIONSHIPS = ['', 'active', 'yes', 'maybe', 'no']
 function toList(v) {
   if (Array.isArray(v)) return v.map((x) => String(x).trim()).filter(Boolean)
   return String(v == null ? '' : v).split(/[,;\n]/).map((s) => s.trim()).filter(Boolean)
@@ -762,7 +762,7 @@ export async function updateContact(id, patch = {}) {
   if (!id) throw new Error('Contact id is required.')
   const row = { updated_at: new Date().toISOString() }
   if ('name' in patch) row.name = String(patch.name == null ? '' : patch.name)
-  if ('relationship' in patch) row.relationship = CONTACT_RELATIONSHIPS.includes(patch.relationship) ? patch.relationship : ''
+  if ('relationship' in patch) row.relationship = normalizeRelationship(patch.relationship)
   if ('notes' in patch) row.notes = String(patch.notes == null ? '' : patch.notes)
   if ('tags' in patch) row.tags = toList(patch.tags)
   if ('emails' in patch) row.emails = toList(patch.emails)
@@ -864,7 +864,7 @@ export async function loadContacts() {
     emails: Array.isArray(c.emails) ? c.emails.map(String) : [],
     phones: Array.isArray(c.phones) ? c.phones.map(String) : [],
     type: str(c.type),
-    relationship: str(c.relationship),
+    relationship: normalizeRelationship(c.relationship),
     engagement: str(c.engagement),
     tags: Array.isArray(c.tags) ? c.tags.map(String) : [],
     notes: str(c.notes),
@@ -996,6 +996,7 @@ export async function createProject(input = {}, structure = { umbrellas: [] }) {
 export async function archiveProject(id, reason) {
   if (!id) throw new Error('Project id is required.')
   const r = String(reason == null ? '' : reason).trim()
+  if (!r) throw new Error('Enter an archive reason.')
   const { data: cur, error: rErr } = await sb.from('projects').select('bucket,activity_log').eq('id', id).single()
   if (rErr) throw rErr
   if ((str(cur.bucket) || 'active') !== 'active') throw new Error('Only an active project can be archived.')

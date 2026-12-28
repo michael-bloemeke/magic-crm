@@ -32,6 +32,7 @@ const FILES = [
   'dailyreport-core.js',
   'playbook-core.js',
   'timeline-core.js',
+  'contact-core.js',
   'vendor/supabase-js.js',
   'vendor/node-process.js',
   'vendor/node-buffer.js',

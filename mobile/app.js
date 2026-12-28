@@ -30,6 +30,7 @@ import {
   loadPlaybookPages, cachedPlaybookPages,
 } from './supabase-data.js'
 // The Playbook's pages (2026-12-09): read, linked, and searched the same way as on the Mac.
+import { relationships as CONTACT_REL, relationshipHelp, outreachAddresses } from './contact-core.js'
 import * as PB from './playbook-core.js'
 // The Show Builder's rules, shared with the Mac's server (see showbuilder-core.js).
 import {
@@ -64,13 +65,6 @@ var PAGE_TITLES = {
 var BUCKET_PAGES = { active: 'pipeline', completed: 'completed', archived: 'archived', deleted: 'deleted' }
 function pageForBucket(b) { return BUCKET_PAGES[b] || 'pipeline' }
 
-// Contact relationship options (mirrors src/contacts.ts RELATIONSHIP_OPTIONS; FISM colors).
-var CONTACT_REL = [
-  { v: 'active', label: 'Active', color: '#0e7490' },
-  { v: 'yes', label: 'Yes', color: '#15803d' },
-  { v: 'maybe', label: 'Maybe', color: '#b45309' },
-  { v: 'no', label: 'No', color: '#dc2626' },
-]
 function relColor(v) { for (var i = 0; i < CONTACT_REL.length; i++) if (CONTACT_REL[i].v === v) return CONTACT_REL[i].color; return 'var(--faint)' }
 
 // The booking workflow, by phase, mirroring the desktop project view. Each phase holds its standard
@@ -8919,7 +8913,7 @@ function contactTagger(p) {
   var cards = projectContactCards(p).filter(function (c) { return c.contact })
   if (!cards.length) return box
   box.appendChild(el('<div class="fld-l" style="margin-top:14px">Contacts on this project</div>'))
-  box.appendChild(el('<p class="fin-h" style="margin:-2px 0 8px">Active means in the pipeline now. Yes / Maybe / No is the lasting call once they have left it.</p>'))
+  box.appendChild(el('<p class="fin-h" style="margin:-2px 0 8px">' + esc(relationshipHelp) + '</p>'))
   cards.forEach(function (row) {
     var c = row.contact
     var item = el('<div class="tag-item"><b>' + esc(c.name || '(no name)') + '</b><div class="relrow" style="margin-top:6px"></div></div>')
@@ -9088,9 +9082,9 @@ function linkedProjectsFor(c) {
   var links = SNAP.links || {}
   return (SNAP.projects || []).filter(function (p) { return (links[p.id] || []).indexOf(c.id) >= 0 })
 }
-function contactCard(c) {
+function contactCard(c, eligible) {
   var rel = c.relationship
-  var meta = [(c.emails || [])[0], (c.phones || [])[0]].filter(Boolean).join('  ·  ')
+  var meta = [rel === 'blacklist' ? 'No outreach' : '', (eligible || c.emails || [])[0], (c.phones || [])[0]].filter(Boolean).join('  ·  ')
   // The Mac's row: tags and how many projects they are on.
   var n = linkedProjectsFor(c).length
   var extra = (c.tags || []).map(function (t) { return '<span class="tagchip tagchip-ro">' + esc(t) + '</span>' }).join('') +
@@ -9127,7 +9121,7 @@ function renderContacts() {
   })
   v.appendChild(tchips)
   var chips = el('<div class="chips"></div>')
-  ;[['all', 'All'], ['active', 'Active'], ['yes', 'Yes'], ['maybe', 'Maybe'], ['no', 'No']].forEach(function (f) {
+  ;[['all', 'All'], ['outreach', 'Outreach']].concat(CONTACT_REL.map(function (r) { return [r.v, r.label] })).forEach(function (f) {
     var b = el('<button class="chip' + (CONTACT_FILTER === f[0] ? ' on' : '') + '">' + f[1] + '</button>')
     b.addEventListener('click', function () { CONTACT_FILTER = f[0]; renderContacts() })
     chips.appendChild(b)
@@ -9136,10 +9130,11 @@ function renderContacts() {
   var list = el('<div id="clist"></div>')
   v.appendChild(list)
   var all = SNAP.contacts || []
+  var outreach = outreachAddresses(all)
   function draw(filter) {
     var f = (filter || '').toLowerCase().trim()
     var items = all.filter(function (c) {
-      if (CONTACT_FILTER !== 'all' && c.relationship !== CONTACT_FILTER) return false
+      if (CONTACT_FILTER === 'outreach' ? !outreach.has(c.id) : CONTACT_FILTER !== 'all' && (c.relationship || '') !== CONTACT_FILTER) return false
       if (CONTACT_TYPE_FILTER !== 'all' && c.type !== CONTACT_TYPE_FILTER) return false
       if (!f) return true
       var hay = (c.name + ' ' + (c.emails || []).join(' ') + ' ' + (c.tags || []).join(' ') + ' ' + (c.notes || '')).toLowerCase()
@@ -9148,8 +9143,8 @@ function renderContacts() {
     items.sort(function (a, b) { return (a.name || '').toLowerCase() < (b.name || '').toLowerCase() ? -1 : 1 })
     list.innerHTML = ''
     if (!items.length) { list.appendChild(el('<div class="empty">No matching contacts.</div>')); return }
-    list.appendChild(sectionLabel((CONTACT_FILTER === 'all' ? 'All' : CONTACT_FILTER) + '  ·  ' + items.length + (items.length !== all.length ? ' of ' + all.length : '')))
-    items.forEach(function (c) { list.appendChild(contactCard(c)) })
+    list.appendChild(sectionLabel((CONTACT_FILTER === 'all' ? 'All' : CONTACT_FILTER || 'Unclassified') + '  ·  ' + items.length + (items.length !== all.length ? ' of ' + all.length : '')))
+    items.forEach(function (c) { list.appendChild(contactCard(c, CONTACT_FILTER === 'outreach' ? outreach.get(c.id) : null)) })
   }
   draw('')
   $('#cq').addEventListener('input', function (e) { draw(e.target.value) })
@@ -9210,7 +9205,7 @@ function openContactSheet(c) {
       relrow.appendChild(b)
     })
     card.appendChild(relrow)
-    card.appendChild(el('<p class="fin-h" style="margin:6px 0 0">Active means in the pipeline now. Yes / Maybe / No is the lasting call once they have left it.</p>'))
+    card.appendChild(el('<p class="fin-h" style="margin:6px 0 0">' + esc(relationshipHelp) + '</p>'))
     // Type, and for a vendor or associate how far it went (the Mac's ContactDetail).
     card.appendChild(el('<div class="k" style="margin:14px 0 5px">Type</div>'))
     var trow = el('<div class="relrow"></div>')
