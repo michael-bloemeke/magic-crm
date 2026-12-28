@@ -6,7 +6,7 @@
 // crm-config.json -> contractTemplate); buildContractBody (in crm-contracts.mjs) fills the
 // spans from a project. Liability + Governing Law omitted. House rule: no em-dashes.
 
-export const BRAND = 'The Award-Winning Magic of Michael Bloemeke'
+export const BRAND = 'Michael Bloemeke - Award-Winning Magician'
 export const TITLE = 'PERFORMANCE SERVICES AGREEMENT'
 // CLIENT ONLY. A performer line used to sit here and the Acceptance clause used to say "both the
 // Client and the Performer" sign, but no renderer ever drew a performer signature, so the document

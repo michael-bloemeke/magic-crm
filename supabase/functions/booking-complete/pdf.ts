@@ -23,7 +23,7 @@ const INK = rgb(0.12, 0.11, 0.09);
 const MUTED = rgb(0.42, 0.39, 0.35);
 const RULE = rgb(0.72, 0.68, 0.62);
 
-const BRAND = "THE AWARD-WINNING MAGIC OF MICHAEL BLOEMEKE";
+const BRAND = "Michael Bloemeke - Award-Winning Magician";
 const TITLE = "PERFORMANCE SERVICES AGREEMENT";
 
 export interface Fonts {

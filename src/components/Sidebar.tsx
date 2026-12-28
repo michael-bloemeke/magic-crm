@@ -375,7 +375,7 @@ function Wordmark() {
       </span>
       <div className="min-w-0 flex-1">
         <p className="truncate font-display text-[17px] leading-tight text-parchment">Michael Bloemeke</p>
-        <p className="truncate text-[10px] uppercase tracking-[0.18em] text-faint">Award-Winning Magic</p>
+        <p className="truncate text-[10px] uppercase tracking-[0.18em] text-faint">Award-Winning Magician</p>
       </div>
     </div>
   )
