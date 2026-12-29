@@ -14,6 +14,8 @@ import { google } from 'googleapis'
 import { loadAll } from './crm-data-core.mjs'
 import { resolveProjectEmails } from './crm-links.mjs'
 import { createMailSync } from './crm-mail-sync.mjs'
+import { checkRecipients } from './mobile/contact-core.js'
+import { CRM_STORE, getContacts, getCrmConfig } from './crm-store.mjs'
 
 // A time limit on EVERY Google request (Gmail, Calendar, and the token refresh in makeClient).
 // Without one, a request Google never answers waits forever. On 2026-11-27 that froze the calendar
@@ -643,7 +645,15 @@ async function fromHeader() {
   return `"${SENDER_NAME}" <${await myEmail()}>`
 }
 
+export async function checkBloomRecipients(fields) {
+  if (CRM_STORE !== 'supabase') return
+  // Use live records even if the composer was opened before a suppression.
+  const [people, config] = await Promise.all([getContacts(), getCrmConfig()])
+  checkRecipients(fields, people, Object.keys(config.emailSuppressions || {}))
+}
+
 export async function sendMessage({ to, subject, body, html, attachments, inlineImages, threadId }) {
+  await checkBloomRecipients({ to })
   const from = await fromHeader()
   const raw = makeRaw({ from, to, subject: subject || '(no subject)', body, html, attachments, inlineImages })
   const res = await api().users.messages.send({

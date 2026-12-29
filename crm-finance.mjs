@@ -250,6 +250,7 @@ export function loadConfig() {
     monthlyGoal,
     archiveReasons: reasons,
     contactTags,
+    suppressedEmails: Object.keys(d.emailSuppressions || {}),
     contractTemplate,
     eventFieldLabels,
     eventFieldHidden,

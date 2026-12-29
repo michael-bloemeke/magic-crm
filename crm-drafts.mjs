@@ -25,7 +25,7 @@
 //     each save (cached) so editing the text in the CRM never silently drops a PDF.
 //   - Cc and Bcc. Read and written.
 
-import { gmailApi, mailboxAddress, senderHeader, headerValue, makeRaw, markThreadRead, invalidateDraftIndex, deleteDraft as gmailDeleteDraft } from './crm-gmail.mjs'
+import { checkBloomRecipients, gmailApi, mailboxAddress, senderHeader, headerValue, makeRaw, markThreadRead, invalidateDraftIndex, deleteDraft as gmailDeleteDraft } from './crm-gmail.mjs'
 import { composeOutgoing, stripMergeFields, extractGifImages, extractInlineImages } from './crm-email-render.mjs'
 import { resolveAttachments } from './crm-emails.mjs'
 import { invalidateInbox } from './crm-comms.mjs'
@@ -286,6 +286,7 @@ export async function sendDraft(input = {}) {
   if (!cleanAddresses(input.to) && !cleanAddresses(input.cc) && !cleanAddresses(input.bcc)) {
     throw new Error('Add at least one recipient before sending.')
   }
+  await checkBloomRecipients(input)
   const gmail = gmailApi()
   const { message } = await buildMessage(input, { forSend: true })
   let sent

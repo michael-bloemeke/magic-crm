@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { availableAddresses, copyList, contactCsv, isTop, matchesMonthly, matchesRoles, recipientRows, topPatch, normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
+import { checkRecipients, availableAddresses, copyList, contactCsv, isTop, matchesMonthly, matchesRoles, recipientRows, topPatch, normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
 import { matchProjectContact } from './crm-links.mjs'
 import { archiveProject } from './crm-data-core.mjs'
 
@@ -118,4 +118,27 @@ test('copy and CSV share filtered addresses, skipping duplicates, empty rows and
   assert.equal(copyList(recipientRows([all[3],all[4]],map)),'')
   assert.equal(copyList(recipientRows([all[5]],map)),'other@example.org')
   assert.deepEqual([...outreachAddresses(all,map).keys()],['a','b'])
+})
+
+test('removed contacts stay suppressed on reimport, including hidden, CC and BCC matches', () => {
+  const suppressed = ['old@example.org', 'bounced@example.org']
+  const people = [
+    { id:'a', type:'client', name:'One', relationship:'yes', emails:['old@EXAMPLE.org', 'valid@example.org'] },
+    { id:'b', type:'client', name:'Two', relationship:'no', emails:['bounced@example.org (work)', 'bad@example.org'] },
+    { id:'c', relationship:'blacklist', emails:['bad@example.org'] },
+    { id:'d', tags:['Email hold'], emails:['verify@example.org'] },
+  ]
+  const map = availableAddresses(people, suppressed)
+  const rows = recipientRows(people.slice(0,2), map)
+  assert.equal(copyList(rows), 'valid@example.org')
+  assert.equal(contactCsv(rows).trim().split(/\r?\n/).length, 2)
+  assert.deepEqual([...outreachAddresses(people, map).keys()], ['a'])
+  for (const field of ['to', 'cc', 'bcc']) {
+    for (const address of ['old@EXAMPLE.org','bounced@example.org','bad@example.org','verify@example.org']) {
+      const recipients = ['valid@example.org', 'Some Name <' + address + '>']
+      assert.throws(() => checkRecipients({[field]:recipients}, people, suppressed), /Email stopped/)
+      assert.throws(() => checkRecipients({[field]:recipients.join(';')}, people, suppressed), /Email stopped/)
+    }
+  }
+  checkRecipients({to:'valid@example.org', cc:'unrelated@example.org'}, people, suppressed)
 })

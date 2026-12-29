@@ -1519,9 +1519,16 @@ console.log('\n== contact classification and outreach ==')
   const clickByLabel = text => [...document.querySelectorAll('.sheet button')].find(b => b.textContent.trim() === text).click()
   clickByLabel('+ Create a new contact')
   document.querySelector('.sheet input').value = 'New planner'
-  document.querySelector('.sheet .vendor-toggle').click()
+  clickByLabel('Vendor')
   clickByLabel('Create and attach')
-  ok(chosen && chosen.vendor && chosen.name === 'New planner', 'adding a planner through a project uses the vendor switch')
+  ok(chosen && chosen.client && chosen.vendor && chosen.name === 'New planner', 'adding a planner through a project keeps both roles')
+  __app.openContactPicker({onChoose: c => { chosen = c }})
+  clickByLabel('+ Create a new contact')
+  document.querySelector('.sheet input').value = 'New vendor'
+  clickByLabel('Client')
+  clickByLabel('Vendor')
+  clickByLabel('Create and attach')
+  ok(chosen && chosen.client === false && chosen.vendor && chosen.name === 'New vendor', 'a new vendor can be saved without a client role')
   SNAP.contacts = original
   __app.setSnap(SNAP)
   __app.navigate('home')

@@ -11,7 +11,7 @@ export function isTop(c: Role, role: 'client' | 'vendor'): boolean
 export function matchesMonthly(c: Role, group: TopGroup | ''): boolean
 export function matchesRoles(c: Role, client: boolean, vendor: boolean): boolean
 export function topPatch(c: Role & { relationship: Relationship }, role: 'client' | 'vendor'): {tags:string[]}
-export function availableAddresses(contacts: Person[]): Map<string, string[]>
+export function availableAddresses(contacts: Person[], suppressed?: string[]): Map<string, string[]>
 export function outreachAddresses(contacts: Person[], available?: Map<string, string[]>): Map<string, string[]>
 export function recipientRows(filtered: Person[], available: Map<string, string[]>): Recipient[]
 export function copyList(rows: Recipient[]): string

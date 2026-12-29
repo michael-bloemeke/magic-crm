@@ -672,7 +672,7 @@ function openNewProject() {
           name: chosen.name,
           email: chosen.email,
           phone: chosen.phone,
-          vendor: chosen.vendor,
+          client: chosen.client, vendor: chosen.vendor,
         })
         drawStaged()
       },
@@ -709,7 +709,7 @@ function openNewProject() {
       // (and therefore the primary) matches what he staged.
       staged.reduce(function (chain, s) {
         return chain.then(function () {
-          return linkOrCreateContact(proj.id, { contactId: s.contactId, name: s.name, email: s.email, phone: s.phone, vendor: s.vendor })
+          return linkOrCreateContact(proj.id, { contactId: s.contactId, name: s.name, email: s.email, phone: s.phone, client: s.client, vendor: s.vendor })
             .then(function (r) {
               if (!r || !r.ok) return
               noteContactLocally(r.contactId, s)
@@ -2617,7 +2617,9 @@ function noteContactLocally(id, chosen) {
     name: chosen.name || '',
     emails: chosen.email ? [chosen.email] : [],
     phones: chosen.phone ? [chosen.phone] : [],
-    type: 'client', relationship: 'active', engagement: '', tags: chosen.vendor ? ['Vendor'] : [], notes: '',
+    type: chosen.client === false ? (chosen.vendor ? 'vendor' : 'other') : 'client',
+    relationship: chosen.client === false ? '' : 'active', engagement: '',
+    tags: chosen.vendor && chosen.client !== false ? ['Vendor'] : [], notes: '',
   }])
 }
 function forgetLinkLocally(projectId, contactId) {
@@ -2651,9 +2653,9 @@ function openContactPicker(opts) {
   sheet.querySelector('.sheet-x').addEventListener('click', close)
   sheet.addEventListener('click', function (e) { if (e.target === sheet) close() })
 
-  function choose(contact, name, email, phone, vendor) {
+  function choose(contact, name, email, phone, vendor, client) {
     sheet.remove()
-    if (o.onChoose) o.onChoose({ contact: contact || null, name: name, email: email, phone: phone, vendor: contact ? isVendor(contact) : !!vendor })
+    if (o.onChoose) o.onChoose({ contact: contact || null, name: name, email: email, phone: phone, client: contact ? contact.type === 'client' : client !== false, vendor: contact ? isVendor(contact) : !!vendor })
   }
 
   function drawPick() {
@@ -2704,17 +2706,27 @@ function openContactPicker(opts) {
     var emIn = document.createElement('input'); emIn.className = 'field-input'; emIn.placeholder = 'Email'; emIn.inputMode = 'email'; emIn.style.marginTop = '8px'
     var phIn = document.createElement('input'); phIn.className = 'field-input'; phIn.placeholder = 'Phone'; phIn.inputMode = 'tel'; phIn.style.marginTop = '8px'
     body.appendChild(nameIn); body.appendChild(emIn); body.appendChild(phIn)
-    var vendor = el('<button type="button" role="switch" aria-checked="false" class="vendor-toggle"><span aria-hidden="true"></span>Vendor</button>')
-    vendor.title = vendorHelp
-    vendor.addEventListener('click', function () { vendor.setAttribute('aria-checked', String(vendor.getAttribute('aria-checked') !== 'true')) })
-    body.appendChild(vendor)
+    var roles = {client:true, vendor:false}
+    var roleRow = el('<div class="chips people-chips" style="margin-top:12px"></div>')
+    ;['client','vendor'].forEach(function (role) {
+      var button = el('<button type="button" class="chip">' + (role === 'client' ? 'Client' : 'Vendor') + '</button>')
+      if (role === 'vendor') button.title = vendorHelp
+      function reflect() {
+        button.classList.toggle('on',roles[role])
+        button.setAttribute('aria-pressed',String(roles[role]))
+      }
+      reflect()
+      button.addEventListener('click', function () { roles[role] = !roles[role]; reflect() })
+      roleRow.appendChild(button)
+    })
+    body.appendChild(roleRow)
     body.appendChild(el('<div class="hint">' + esc(o.createHint || 'This creates a contact in the CRM and attaches it to this project. Phone numbers are auto-formatted.') + '</div>'))
 
     var save = el('<button class="btn-gold" style="width:100%;margin-top:14px">' + esc(o.createLabel || 'Create and attach') + '</button>')
     save.addEventListener('click', function () {
       var name = nameIn.value.trim()
       if (!name) { toast('Enter a name.', 'err'); return }
-      choose(null, name, emIn.value.trim(), phIn.value.trim(), vendor.getAttribute('aria-checked') === 'true')
+      choose(null, name, emIn.value.trim(), phIn.value.trim(), roles.vendor, roles.client)
     })
     body.appendChild(save)
 
@@ -2745,7 +2757,7 @@ function attachContactToProject(p, chosen, after) {
       name: chosen.name,
       email: chosen.email,
       phone: chosen.phone,
-      vendor: chosen.vendor,
+      client: chosen.client, vendor: chosen.vendor,
     }).then(function (r) {
       if (!r || !r.ok) return r
       noteContactLocally(r.contactId, chosen)
@@ -9136,7 +9148,7 @@ function renderContacts() {
   top.querySelector('.addbtn').addEventListener('click', newContactFlow)
   v.appendChild(top)
   var all = SNAP.contacts || []
-  var available = availableAddresses(all)
+  var available = availableAddresses(all, SNAP.config?.suppressedEmails || [])
   var outreach = outreachAddresses(all, available)
   var rows = []
   var input = top.querySelector('#cq')

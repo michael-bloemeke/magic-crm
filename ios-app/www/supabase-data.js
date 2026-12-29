@@ -23,7 +23,7 @@
 //
 // To update: re-fetch the bundle from esm.sh, re-point its /node/*.mjs imports at ./node-*.js, and
 // check the closure again. Deliberately a manual, visible step rather than an automatic one.
-import { normalizeRelationship } from './contact-core.js'
+import { normalizeRelationship, checkRecipients } from './contact-core.js'
 import { createClient } from './vendor/supabase-js.js'
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from './config.js'
 import { normalizeDoc, sortDocs, packingId } from './showbuilder-core.js'
@@ -333,6 +333,7 @@ export async function loadConfig() {
   return {
     incomeGoals: [...goals].sort((a, b) => a - b),
     monthlyGoal,
+    suppressedEmails: Object.keys(d.emailSuppressions || {}),
     archiveReasons,
     eventFieldLabels: d.eventFieldLabels && typeof d.eventFieldLabels === 'object' ? d.eventFieldLabels : {},
     eventFieldHidden: Array.isArray(d.eventFieldHidden) ? d.eventFieldHidden.map(String) : [],
@@ -795,7 +796,7 @@ export async function updateContact(id, patch = {}) {
 // Best-effort by design: the project has already been written by the time this runs, and a failure
 // to build the join must never make a saved project look unsaved. The text fields on the project are
 // still written either way, so nothing regresses if this fails.
-export async function linkOrCreateContact(projectId, { contactId = '', name = '', email = '', phone = '', vendor = false } = {}) {
+export async function linkOrCreateContact(projectId, { contactId = '', name = '', email = '', phone = '', client = true, vendor = false } = {}) {
   if (!projectId) return { ok: false, skipped: 'no project' }
   let id = String(contactId || '').trim()
 
@@ -806,10 +807,9 @@ export async function linkOrCreateContact(projectId, { contactId = '', name = ''
       name: clean,
       emails: toList(email),
       phones: toList(phone).map((p) => formatPhoneField(p)),
-      tags: vendor ? ['Vendor'] : [],
-      // Matches what the desktop defaults a hand-added contact to: a client, currently in play.
-      type: 'client',
-      relationship: 'active',
+      tags: client && vendor ? ['Vendor'] : [],
+      type: client ? 'client' : vendor ? 'vendor' : 'other',
+      relationship: client ? 'active' : '',
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     }
@@ -1146,6 +1146,8 @@ export async function loadEmails() {
 // which silently dropped `attachments` and `threadSubject`: a file attached on the phone never went
 // out (found 2026-11-10). With a `draftId`, Gmail sends that draft itself.
 export async function sendEmail(fields = {}) {
+  const [config, people] = await Promise.all([loadConfig(), loadContacts()])
+  checkRecipients(fields, people, config.suppressedEmails)
   const { data, error } = await sb.functions.invoke('send-email', { body: fields })
   if (error) {
     let msg = error.message || 'Could not send.'

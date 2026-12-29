@@ -26,9 +26,9 @@ function address(value) {
     labels.every(part => /^[a-z0-9-]{1,63}$/.test(part) && !/^-|-$/.test(part)) ? email : ''
 }
 
-export function availableAddresses(contacts) {
-  const blocked = new Set()
-  const addresses = new Map()
+// An opt-out survives deletion of the contact. Only address keys reach the UI.
+function blockedAddresses(contacts, suppressed) {
+  const blocked = new Set(suppressed.map(address).filter(Boolean))
   for (const c of contacts) {
     if (c.relationship === 'blacklist' || (c.tags || []).some(t =>
       ["don't reach out again", 'email bounced', 'do not contact', 'do not email', 'unsubscribed', 'opted out', 'email hold']
@@ -36,6 +36,28 @@ export function availableAddresses(contacts) {
       for (const email of c.emails || []) blocked.add(address(email))
     }
   }
+  return blocked
+}
+
+// Refuse the entire message, including a reply or a CC, rather than silently
+// dropping a recipient. Check display-name forms as well as plain addresses.
+export function checkRecipients(fields, contacts, suppressed) {
+  const blocked = blockedAddresses(contacts, suppressed)
+  blocked.delete('')
+  for (const field of [fields.to, fields.cc, fields.bcc]) {
+    const recipients = (Array.isArray(field) ? field.join(',') : String(field || ''))
+      .split(/[<>,;\s"()\[\]]+/)
+    for (const token of recipients) {
+      if (blocked.has(address(token))) {
+        throw new Error('Email stopped. Remove the blocked recipient ' + token + ' before sending.')
+      }
+    }
+  }
+}
+
+export function availableAddresses(contacts, suppressed = []) {
+  const blocked = blockedAddresses(contacts, suppressed)
+  const addresses = new Map()
   for (const c of contacts) {
     const valid = (c.emails || []).map(address).filter(e => e && !blocked.has(e))
     if (valid.length) addresses.set(c.id, [...new Set(valid)])

@@ -1062,6 +1062,7 @@ export type AppConfig = {
   monthlyGoal: number
   archiveReasons: string[]
   contactTags: string[]
+  suppressedEmails?: string[]
   eventFieldLabels: Record<string, string>
   eventFieldHidden: string[]
   // Display-only built-in event fields the user deleted (hidden everywhere; reversible).

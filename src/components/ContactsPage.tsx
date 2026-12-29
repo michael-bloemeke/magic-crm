@@ -42,6 +42,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   const [vendor, setVendor] = useState(false)
   const [group, setGroup] = useState<TopGroup | ''>('')
   const [relFilter, setRelFilter] = useState<ContactFilter>('all')
+  const [suppressed, setSuppressed] = useState<string[] | null>(null)
   const [tagLibrary, setTagLibrary] = useState<string[]>([])
   const [links, setLinks] = useState<ProjectLinks>({})
 
@@ -53,8 +54,11 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
       .then(setLinks)
       .catch(() => {})
     loadConfig()
-      .then((c) => setTagLibrary(c.contactTags ?? []))
-      .catch(() => {})
+      .then((c) => {
+        setTagLibrary(c.contactTags ?? [])
+        if (Array.isArray(c.suppressedEmails)) setSuppressed(c.suppressedEmails)
+      })
+      .catch(() => setSuppressed(null))
   }, [])
 
   const list = contacts ?? emptyContacts
@@ -86,7 +90,9 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
     return byCount
   }, [list, projects, links])
 
-  const available = useMemo(() => availableAddresses(list), [list])
+  // Do not offer exports while the separate suppression list is unavailable.
+  const available = useMemo(() => suppressed === null ? new Map<string, string[]>() :
+    availableAddresses(list, suppressed), [list, suppressed])
   const outreach = useMemo(() => outreachAddresses(list, available), [list, available])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -218,7 +224,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
             <span role="status" className="font-semibold text-brass-bright">{notice}</span>
           </div>
           {relFilter === 'outreach' && <p className="mt-1.5">{outreachHelp}</p>}
-          <p className="mt-1.5">{exportHelp}</p>
+          <p className="mt-1.5">{suppressed === null ? 'Copy and export require the email exclusions. Reload if this message persists.' : exportHelp}</p>
         </div>}
       </div>
       {!contacts ? (
