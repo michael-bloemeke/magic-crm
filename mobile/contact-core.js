@@ -18,9 +18,12 @@ export const relationshipHelp = 'Active means you have a current conversation. Y
 // record is hidden by search. Some older records have "(personal)" after them.
 function address(value) {
   const email = String(value || '').trim().replace(/\s+\([^()@\r\n]*\)$/, '').trim().toLowerCase()
-  return /^[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(email)
-    && !email.includes('..') && !email.startsWith('.') && !email.includes('.@')
-    && !/@[.-]|[.-]\.|[.@]-|-\./.test(email) ? email : ''
+  const [local, domain, extra] = email.split('@')
+  if (extra !== undefined || !local || !domain || local.length > 64 || email.length > 254) return ''
+  if (!/^[a-z0-9.!#$%&'*+/=?^_\x60{|}~-]+$/.test(local) || /^\.|\.$|\.\./.test(local)) return ''
+  const labels = domain.split('.')
+  return labels.length > 1 && /^[a-z]{2,}$/.test(labels.at(-1)) &&
+    labels.every(part => /^[a-z0-9-]{1,63}$/.test(part) && !/^-|-$/.test(part)) ? email : ''
 }
 
 export function availableAddresses(contacts) {
@@ -46,7 +49,7 @@ export function outreachAddresses(contacts, available = availableAddresses(conta
 }
 
 export const outreachHelp = 'Outreach shows Yes, No and Maybe clients with a usable email. Active, Unclassified and Blacklist are excluded.'
-export const exportHelp = 'Copy and CSV skip missing, invalid, blocked, bounced and duplicate addresses. Check permission and campaign holds before sending.'
+export const exportHelp = 'Copy and CSV skip missing, invalid, blocked, bounced and duplicate addresses. Check permission, SendFox opt-outs and campaign holds separately.'
 
 export function recipientRows(filtered, available) {
   const seen = new Set()

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import type { Project } from '../pipeline'
 import {
@@ -10,18 +10,21 @@ import {
   saveConfig,
   updateContact as apiUpdate,
   type Contact,
-  type ContactType,
   type ProjectLinks,
 } from '../api'
-import { matchesRelationship, matchesRole, outreachAddresses, roleLabel, isVendorTag } from '../../mobile/contact-core.js'
+import {
+  matchesRelationship, matchesRoles, outreachAddresses, roleLabel, isVendorTag,
+  isTopTag, matchesMonthly, monthlyGroups, type TopGroup, availableAddresses,
+  recipientRows, exportHelp, outreachHelp, copyList, downloadContacts,
+} from '../../mobile/contact-core.js'
 import { type ContactFilter, linkedProjectsFor, REL_COLOR, REL_FILTER_VALUES } from '../contacts'
 import { phoneDigits } from '../phone'
 import { ContactDetail } from './ContactDetail'
+import { ContactChip, RoleButtons } from './ContactChip'
 
-// First-class contacts: searchable + filterable list; click a row for the side panel.
-
-type RoleFilter = ContactType | 'all' | 'nonvendor'
-const TYPE_FILTERS: RoleFilter[] = ['all', 'client', 'vendor', 'nonvendor', 'associate', 'other']
+const actionClass = 'inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-surface px-3 py-2 text-[13px] font-semibold text-parchment enabled:hover:border-brass enabled:hover:text-brass-bright disabled:opacity-40'
+const labelClass = 'mr-1 text-[11px] font-semibold uppercase tracking-wider text-muted'
+const emptyContacts: Contact[] = []
 
 type Props = {
   projects: Project[]
@@ -35,7 +38,9 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   const [contacts, setContacts] = useState<Contact[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [query, setQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState<RoleFilter>('all')
+  const [client, setClient] = useState(false)
+  const [vendor, setVendor] = useState(false)
+  const [group, setGroup] = useState<TopGroup | ''>('')
   const [relFilter, setRelFilter] = useState<ContactFilter>('all')
   const [tagLibrary, setTagLibrary] = useState<string[]>([])
   const [links, setLinks] = useState<ProjectLinks>({})
@@ -52,7 +57,7 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
       .catch(() => {})
   }, [])
 
-  const list = contacts ?? []
+  const list = contacts ?? emptyContacts
   // Reusable tag suggestions = the saved library plus every tag already in use.
   const knownTags = useMemo(() => {
     const seen = new Set<string>()
@@ -71,24 +76,22 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
   }
 
   // Open a contact requested from outside (e.g. the global search palette).
+  if (openContactId && selectedId !== openContactId) setSelectedId(openContactId)
   useEffect(() => {
-    if (openContactId) {
-      setSelectedId(openContactId)
-      onContactOpened?.()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openContactId])
+    if (openContactId) onContactOpened?.()
+  }, [openContactId, onContactOpened])
   const counts = useMemo(() => {
     const byCount: Record<string, number> = {}
     for (const c of list) byCount[c.id] = linkedProjectsFor(c, projects, links).length
     return byCount
   }, [list, projects, links])
 
-  const outreach = useMemo(() => outreachAddresses(contacts ?? []), [contacts])
+  const available = useMemo(() => availableAddresses(list), [list])
+  const outreach = useMemo(() => outreachAddresses(list, available), [list, available])
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     return list
-      .filter((c) => matchesRole(c, typeFilter))
+      .filter((c) => matchesRoles(c, client, vendor) && matchesMonthly(c, group))
       .filter((c) => matchesRelationship(c, relFilter, outreach))
       .filter((c) => {
         if (!q) return true
@@ -100,18 +103,51 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
         return false
       })
       .sort((a, b) => a.name.localeCompare(b.name))
-  }, [list, query, typeFilter, relFilter, outreach])
+  }, [list, query, client, vendor, group, relFilter, outreach])
+
+  const rows = useMemo(() => recipientRows(filtered, available), [filtered, available])
+  const hasFilters = client || vendor || group || relFilter !== 'all' || query
+  const [notice, setNotice] = useState('')
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 5500)
+    return () => clearTimeout(timer)
+  }, [notice])
+
+  async function copyEmails() {
+    if (!rows.length) return
+    try {
+      await navigator.clipboard.writeText(copyList(rows))
+      setNotice('Copied ' + rows.length + '. Use Gmail mail merge or Bcc for privacy.')
+    } catch {
+      setNotice('Clipboard unavailable. Use Export CSV instead.')
+    }
+  }
 
   const selected = list.find((c) => c.id === selectedId) ?? null
 
+  // A fast pair of role or priority taps must reach the server in order.
+  const pending = useRef(Promise.resolve())
   const patch = (id: string, p: Partial<Contact>) => {
     setContacts((prev) => (prev ? prev.map((c) => (c.id === id ? { ...c, ...p } : c)) : prev))
-    apiUpdate({ id, ...p }).catch(() => loadContacts().then(setContacts).catch(() => {}))
+    pending.current = pending.current.then(async () => {
+      try {
+        await apiUpdate({ id, ...p })
+      } catch {
+        setNotice('Change could not be saved. Reload to check this contact.')
+        await loadContacts().then(setContacts).catch(() => {})
+      }
+    })
   }
   const removeContact = (id: string) => {
     setContacts((prev) => (prev ? prev.filter((c) => c.id !== id) : prev))
     setSelectedId(null)
-    apiDelete(id).catch(() => {})
+    pending.current = pending.current.then(async () => {
+      try { await apiDelete(id) } catch {
+        setNotice('Could not delete this contact.')
+        await loadContacts().then(setContacts).catch(() => {})
+      }
+    })
   }
   const newContact = async () => {
     const c = await apiAdd({ name: 'New contact', type: 'client' })
@@ -126,56 +162,65 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
       transition={{ duration: 0.35 }}
       className="board-scroll h-full overflow-y-auto px-8 pb-12"
     >
-      {/* Toolbar */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="11" cy="11" r="7" />
-            <path d="M21 21l-4.3-4.3" />
-          </svg>
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search contacts…"
-            className="w-64 rounded-lg border border-line bg-surface-2 py-2 pl-8 pr-3 text-[13px] text-parchment placeholder:text-faint focus:border-brass-dim focus:outline-none"
-          />
-        </div>
-        <div className="ml-auto flex items-center gap-2">
-          <button
-            type="button"
-            onClick={newContact}
-            className="rounded-lg border border-brass-dim/60 bg-gradient-to-b from-surface-3 to-surface px-3 py-2 text-[12.5px] font-semibold text-brass-bright transition-all hover:border-brass"
-          >
-            + New contact
+      <div className="mb-4 space-y-3 rounded-2xl border border-line bg-surface p-4 shadow-sm">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-48 flex-1">
+            <svg viewBox="0 0 24 24" className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-faint" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+              <circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" />
+            </svg>
+            <input value={query} onChange={e => setQuery(e.target.value)} aria-label="Search contacts"
+              type="search" placeholder="Search contacts…" className="w-full rounded-lg border border-line bg-surface-2 py-2 pr-3 pl-9 text-[13px] text-parchment focus:border-brass focus:outline-none" />
+          </div>
+          <button type="button" className={actionClass} disabled={!rows.length} onClick={copyEmails}>
+            <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" stroke="currentColor" fill="none" strokeWidth="1.5"><rect x="7" y="7" width="10" height="11" rx="2"/><path d="M13 5V4a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2"/></svg>
+            Copy emails
           </button>
+          <button type="button" className={actionClass} disabled={!rows.length}
+            onClick={() => { try { downloadContacts(rows); setNotice('CSV prepared for ' + rows.length + ' addresses.') } catch { setNotice('Download failed. Try Copy emails.') } }}>
+            <svg viewBox="0 0 20 20" aria-hidden="true" className="size-4" stroke="currentColor" fill="none" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M10 2v10m-4-4 4 4 4-4M3 13v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/></svg>
+            Export CSV
+          </button>
+          <button type="button" onClick={newContact} className="rounded-lg bg-blue-700 px-3.5 py-2 text-[13px] font-semibold text-white hover:bg-blue-800">+ New contact</button>
         </div>
-      </div>
 
-      {/* Filters */}
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {TYPE_FILTERS.map((t) => (
-          <Chip key={t} active={typeFilter === t} label={t === 'all' ? 'All types' : t === 'nonvendor' ? 'Non-vendor' : t} onClick={() => setTypeFilter(t)} />
-        ))}
-        <span className="mx-1 h-4 w-px bg-line" />
-        {REL_FILTER_VALUES.map((r) => (
-          <Chip
-            key={r}
-            active={relFilter === r}
-            label={r === 'all' ? 'All relationships' : r === 'outreach' ? 'Outreach' : r || 'Unclassified'}
-            color={r !== 'all' ? REL_COLOR[r] : undefined}
-            onClick={() => setRelFilter(r)}
-          />
-        ))}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-line pt-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={labelClass}>Type</span>
+            <RoleButtons client={client} vendor={vendor} onClient={setClient} onVendor={setVendor} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Monthly audience">
+            <span className={labelClass}>Priority</span>
+            {monthlyGroups.map(({key, label}) =>
+              <ContactChip key={key} label={label} active={group === key}
+                count={list.filter(c => matchesMonthly(c,key)).length}
+                title={key === 'monthly' ? 'Everyone in either top group, counted once' : 'Show ' + label.toLowerCase()}
+                onClick={() => setGroup(group === key ? '' : key)} />)}
+          </div>
+          {hasFilters && <button className="ml-auto px-1 text-xs font-semibold text-brass-bright hover:underline" type="button"
+            onClick={() => { setClient(false); setVendor(false); setGroup(''); setRelFilter('all'); setQuery('') }}>Clear filters</button>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Relationship">
+          <span className={labelClass}>Relationship</span>
+          {REL_FILTER_VALUES.map(r => (
+            <ContactChip key={r} active={relFilter === r}
+              label={r === 'all' ? 'All' : r === 'outreach' ? 'Outreach' : r ? r[0].toUpperCase() + r.slice(1) : 'Unclassified'}
+              title={r === 'outreach' ? outreachHelp : r === 'all' ? 'All relationships, including Blacklist' : undefined}
+              color={REL_COLOR[r]} onClick={() => setRelFilter(relFilter === r ? 'all' : r)} />
+          ))}
+        </div>
+        {contacts && <div className="border-t border-line pt-3 text-xs text-muted">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <strong className="text-[13px] font-semibold text-parchment tabular-nums" aria-live="polite">
+              {filtered.length} of {list.length} contacts · {rows.length} unique {rows.length === 1 ? 'email' : 'emails'}
+            </strong>
+            {client && vendor && <span>Both client and vendor</span>}
+            {group === 'monthly' && <span>Top clients and vendors counted once</span>}
+            <span role="status" className="font-semibold text-brass-bright">{notice}</span>
+          </div>
+          {relFilter === 'outreach' && <p className="mt-1.5">{outreachHelp}</p>}
+          <p className="mt-1.5">{exportHelp}</p>
+        </div>}
       </div>
-
-      {contacts && relFilter !== 'outreach' && (
-        <p className="mb-3 text-xs tabular-nums text-muted">{filtered.length} of {list.length} contacts</p>
-      )}
-      {relFilter === 'outreach' && (
-        <p className="mb-3 text-[12px] text-muted">
-          {filtered.length} {filtered.length === 1 ? 'client' : 'clients'} with email to review. Excludes Blacklist, known bounces and do-not-contact flags. Check permission before sending.
-        </p>
-      )}
       {!contacts ? (
         <p className="animate-pulse text-[13px] text-faint">Loading contacts…</p>
       ) : list.length === 0 ? (
@@ -218,7 +263,10 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
                   <span className="shrink-0 rounded-full border border-line px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.08em] text-faint">
                     {roleLabel(c)}
                   </span>
-                  {c.tags.filter(t => !isVendorTag(t)).slice(0, 2).map((t) => (
+                  {matchesMonthly(c, 'monthly') && (
+                    <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800" title={c.tags.filter(isTopTag).join(' + ')}>★ Monthly</span>
+                  )}
+                  {c.tags.filter(t => !isVendorTag(t) && !isTopTag(t)).slice(0, 2).map((t) => (
                     <span key={t} className="hidden shrink-0 rounded-full bg-surface-3 px-1.5 py-0.5 text-[9.5px] text-muted sm:inline">
                       {t}
                     </span>
@@ -250,22 +298,5 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
         }}
       />
     </motion.div>
-  )
-}
-
-function Chip({ active, label, color, onClick }: { active: boolean; label: string; color?: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={[
-        'inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11.5px] font-medium capitalize transition-colors',
-        active ? 'border-brass-dim bg-surface-3 text-brass-bright' : 'border-line bg-surface-2/60 text-muted hover:border-line-strong hover:text-parchment',
-      ].join(' ')}
-    >
-      {color && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />}
-      {label}
-    </button>
   )
 }

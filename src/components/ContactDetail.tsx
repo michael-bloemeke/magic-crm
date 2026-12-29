@@ -1,4 +1,4 @@
-import { isTop, topPatch, matchesRole, vendorHelp, isVendor, relationshipHelp, relationshipPatch, rolePatch } from '../../mobile/contact-core.js'
+import { isTop, topPatch, matchesRole, isVendor, relationshipHelp, relationshipPatch, rolePatch } from '../../mobile/contact-core.js'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { EVENT_TYPE_ACCENT, formatEventDate, type Project } from '../pipeline'
@@ -37,10 +37,12 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose, onBack])
 
-  // Reset transient state when switching to a different contact.
-  useEffect(() => {
+  // A confirmation can only apply to the card that opened it.
+  const [previousId, setPreviousId] = useState(contact?.id)
+  if (previousId !== contact?.id) {
+    setPreviousId(contact?.id)
     setConfirmingDelete(false)
-  }, [contact?.id])
+  }
 
   const noStatus = contact?.type !== 'client' && !contact?.relationship
   const showEngagement = contact && isVendor(contact)
@@ -111,7 +113,7 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
                 <RoleButtons client={contact.type === 'client'} vendor={isVendor(contact)}
                   onClient={v => onChange(rolePatch(contact, isVendor(contact), v ? 'client' : 'other'))}
                   onVendor={v => onChange(rolePatch(contact, v))} />
-                <p className="mt-2 text-xs text-muted">Select either role or both. {vendorHelp}</p>
+                <p className="mt-2 text-xs text-muted">Select either role or both. A vendor plans or hosts events for different clients.</p>
                 <h3 className="mt-5 mb-2 text-xs font-semibold text-muted">Monthly greeting</h3>
                 <div className="flex flex-wrap gap-1.5">
                   {(['client', 'vendor'] as const).map(role => {

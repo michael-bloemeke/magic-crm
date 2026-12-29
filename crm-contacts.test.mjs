@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
+import { availableAddresses, copyList, contactCsv, isTop, matchesMonthly, matchesRoles, recipientRows, topPatch, normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
 import { matchProjectContact } from './crm-links.mjs'
 import { archiveProject } from './crm-data-core.mjs'
 
@@ -69,4 +69,53 @@ test('old vendor cards remain searchable and can become clients without losing t
   assert.deepEqual({...dual,...rolePatch(dual,true,'other')},old)
   assert.equal(isVendor({...old,...rolePatch(old,false)}),false)
   assert.equal(matchesRole({...old,...rolePatch(old,false)},'other'),true)
+})
+
+test('roles toggle independently, have an unfiltered state and keep both legacy records and booking history', () => {
+  const a = {type:'client', tags:['Keep'], relationship:'yes'}
+  const both = {...a,...rolePatch(a,true)}
+  const vendor = {...both,...rolePatch(both,true,'other')}
+  const neither = {...vendor,...rolePatch(vendor,false)}
+  assert.deepEqual([a,both,vendor,neither].map(c=>roleLabel(c)),['client','client + vendor','vendor','No role'])
+  for (const [clientOn, vendorOn, expected] of [
+    [false,false,[a,both,vendor,neither]], [true,false,[a,both]],
+    [false,true,[both,vendor]], [true,true,[both]],
+  ]) {
+    assert.deepEqual([a,both,vendor,neither].filter(c=>matchesRoles(c,clientOn,vendorOn)),expected)
+  }
+  assert.deepEqual({...neither,...rolePatch(neither,false,'client')},a)
+  assert.equal(roleLabel({type:'associate',tags:[]}), 'No role')
+})
+
+test('two top groups combine once, with no backfill, and only the corresponding rank is cleared on role removal', () => {
+  const both = {type:'client',tags:['Other note','Vendor'],relationship:'yes'}
+  const client = {...both,...topPatch(both,'client')}
+  const dual = {...client,...topPatch(client,'vendor')}
+  assert.ok(isTop(dual,'vendor') && isTop(dual,'client'))
+  assert.deepEqual(topPatch(dual,'vendor').tags,client.tags)
+  assert.deepEqual(rolePatch(dual,false).tags,['Other note','Top client'])
+  assert.deepEqual(rolePatch(dual,true,'other').tags,['Other note','Top vendor'])
+  assert.deepEqual(relationshipPatch(dual,'blacklist').tags,both.tags)
+  assert.deepEqual(topPatch({...both,relationship:'blacklist'},'client').tags,both.tags)
+  const people = Array.from({length:40},(_,i)=>({...both,id:String(i),tags:['Vendor',...(i<20?['Top client']:[]),...(i>=16&&i<36?['Top vendor']:[])]}))
+  assert.deepEqual(['client','vendor','monthly'].map(key=>people.filter(c=>matchesMonthly(c,key)).length),[20,20,36])
+})
+
+test('copy and CSV share filtered addresses, skipping duplicates, empty rows and suppressions outside the selection', () => {
+  const make = (id,emails,tags=[],relationship='yes',name='Jo Test')=>({id,type:'client',name,emails,tags,relationship})
+  const all = [
+    make('a',['A@EXAMPLE.COM (personal)','two@example.org','a@example.com','blocked@example.com','bounce@example.com','optout@example.com','malformed'],[],'yes','Ana García, "Jr"'),
+    make('b',['two@example.org','bad..one@example.org','extra@example.org'],[],'yes','=test Last'),
+    make('c',[]), make('d',[' BLOCKED@example.com '],[],'blacklist'),
+    make('e',['bounce@example.com'],['Email bounced']),
+    make('f',['other@example.org'],[],'active'),
+    make('g',['optout@example.com'],['Don’t reach out again']),
+  ]
+  const map = availableAddresses(all)
+  const rows = recipientRows(all.slice(0,3),map)
+  assert.equal(copyList(rows),'a@example.com, two@example.org, extra@example.org')
+  assert.equal(contactCsv(rows),'Email,First Name,Last Name\r\na@example.com,Ana,"García, ""Jr"""\r\ntwo@example.org,Ana,"García, ""Jr"""\r\nextra@example.org,\'=test,Last\r\n')
+  assert.equal(copyList(recipientRows([all[3],all[4]],map)),'')
+  assert.equal(copyList(recipientRows([all[5]],map)),'other@example.org')
+  assert.deepEqual([...outreachAddresses(all,map).keys()],['a','b'])
 })

@@ -595,6 +595,10 @@
       /* Contacts */
       .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
       .chip { font-size: 12.5px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+      .people-chips .chip { min-height: 36px; background: var(--surface); font-weight: 600; }
+      .people-chips .chip.on { color: white; background: #1d4ed8; border-color: #1d4ed8; }
+      .people-chips .chip.on::before, .contact-status .relchip.on::before { content: "✓ "; }
+      .people-chips .chip:disabled { opacity: .45; }
       .chip.on { border-color: var(--brass); color: var(--brass-bright); background: color-mix(in oklab, var(--brass) 12%, transparent); }
       .reldot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; vertical-align: middle; }
       .relrow { display: flex; gap: 7px; }

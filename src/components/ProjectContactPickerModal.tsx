@@ -25,12 +25,18 @@ export function ProjectContactPickerModal({ open, contacts, linkedIds, onPick, o
   const [creating, setCreating] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  useEffect(() => {
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
     if (open) {
       setQuery('')
       setCreating(false)
-      setTimeout(() => inputRef.current?.focus(), 20)
     }
+  }
+  useEffect(() => {
+    if (!open) return
+    const timer = setTimeout(() => inputRef.current?.focus(), 20)
+    return () => clearTimeout(timer)
   }, [open])
 
   useEffect(() => {
