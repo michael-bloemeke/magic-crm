@@ -6,6 +6,7 @@ type Person = Role & { id: string; relationship: Relationship; emails: string[];
 export type Recipient = { email: string; first: string; last: string }
 export type TopGroup = 'monthly' | 'client' | 'vendor'
 export const monthlyGroups: {key:TopGroup; label:string}[]
+export function priorityCount(contacts: (Role & { id: string })[], group: TopGroup): number
 export function isTopTag(t: string): boolean
 export function isTop(c: Role, role: 'client' | 'vendor'): boolean
 export function matchesMonthly(c: Role, group: TopGroup | ''): boolean

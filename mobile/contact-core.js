@@ -126,6 +126,20 @@ export function matchesMonthly(c, group) {
   if (!group) return true
   return group === 'monthly' ? isTop(c,'client') || isTop(c,'vendor') : isTop(c,group)
 }
+// A shared client slot is explicit. A shared project or email domain alone
+// does not establish that two people represent the same buyer.
+export function priorityCount(contacts, group) {
+  const selected = contacts.filter(c => matchesMonthly(c, group))
+  if (group !== 'client') return selected.length
+  const slots = new Set()
+  for (const c of selected) {
+    const tag = (c.tags || []).find(t => /^client group:\s*\S/i.test(String(t).trim()))
+    const groupName = tag && tag.slice(tag.indexOf(':') + 1).trim().toLowerCase()
+    slots.add(groupName ? 'group:' + groupName : 'person:' + c.id)
+  }
+  return slots.size
+}
+
 export function topPatch(c, role) {
   const filtered = (c.tags || []).filter(t => String(t).trim().toLowerCase() !== 'top ' + role)
   if (isTop(c,role)) return { tags: filtered }

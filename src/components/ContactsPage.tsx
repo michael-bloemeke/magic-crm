@@ -14,7 +14,7 @@ import {
 } from '../api'
 import {
   matchesRelationship, matchesRoles, outreachAddresses, roleLabel, isVendorTag,
-  isTopTag, matchesMonthly, monthlyGroups, type TopGroup, availableAddresses,
+  isTopTag, matchesMonthly, priorityCount, monthlyGroups, type TopGroup, availableAddresses,
   recipientRows, exportHelp, outreachHelp, copyList, downloadContacts,
 } from '../../mobile/contact-core.js'
 import { type ContactFilter, linkedProjectsFor, REL_COLOR, REL_FILTER_VALUES } from '../contacts'
@@ -198,8 +198,9 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
             <span className={labelClass}>Priority</span>
             {monthlyGroups.map(({key, label}) =>
               <ContactChip key={key} label={label} active={group === key}
-                count={list.filter(c => matchesMonthly(c,key)).length}
-                title={key === 'monthly' ? 'Everyone in either top group, counted once' : 'Show ' + label.toLowerCase()}
+                count={priorityCount(list, key)}
+                title={key === 'monthly' ? 'Everyone in either top group, counted once' :
+                  key === 'client' ? 'Contacts with the same Client group tag share one client slot' : 'Show top vendors'}
                 onClick={() => setGroup(group === key ? '' : key)} />)}
           </div>
           {hasFilters && <button className="ml-auto px-1 text-xs font-semibold text-brass-bright hover:underline" type="button"
@@ -220,7 +221,8 @@ export function ContactsPage({ projects, onOpenProject, openContactId, onContact
               {filtered.length} of {list.length} contacts · {rows.length} unique {rows.length === 1 ? 'email' : 'emails'}
             </strong>
             {client && vendor && <span>Both client and vendor</span>}
-            {group === 'monthly' && <span>Top clients and vendors counted once</span>}
+            {group === 'monthly' && <span>Each person appears once, including people in both groups.</span>}
+            {group === 'client' && <span>{priorityCount(filtered, 'client')} client slots · People with the same Client group tag share a slot and keep their own emails.</span>}
             <span role="status" className="font-semibold text-brass-bright">{notice}</span>
           </div>
           {relFilter === 'outreach' && <p className="mt-1.5">{outreachHelp}</p>}

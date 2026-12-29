@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkRecipients, availableAddresses, copyList, contactCsv, isTop, matchesMonthly, matchesRoles, recipientRows, topPatch, normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
+import { priorityCount, checkRecipients, availableAddresses, copyList, contactCsv, isTop, matchesMonthly, matchesRoles, recipientRows, topPatch, normalizeRelationship, outreachAddresses, relationships, relationshipPatch, rolePatch, roleLabel, matchesRole, matchesRelationship, isVendor } from './mobile/contact-core.js'
 import { matchProjectContact } from './crm-links.mjs'
 import { archiveProject } from './crm-data-core.mjs'
 
@@ -141,4 +141,18 @@ test('removed contacts stay suppressed on reimport, including hidden, CC and BCC
     }
   }
   checkRecipients({to:'valid@example.org', cc:'unrelated@example.org'}, people, suppressed)
+})
+
+test('a shared buyer uses one client slot, keeps both emails and does not group vendors', () => {
+  const p = (id, tags) => ({id, tags, type:'client', relationship:'yes', emails:[id + '@example.org']})
+  const all = [p('one',['Top client','Client group: Acme']), p('two',['Top client','client group:  ACME ']),
+    p('three',['Top client', 'Top vendor', 'Vendor']), p('four',['Top vendor','Client group: Acme','Vendor']),
+    p('five',['Client group: Acme'])]
+  assert.equal(priorityCount(all,'client'),2)
+  assert.equal(priorityCount(all,'vendor'),2)
+  assert.equal(priorityCount(all,'monthly'),4)
+  assert.equal(priorityCount(all.slice(1),'client'),2)
+  const people = all.filter(c=>matchesMonthly(c, 'client'))
+  assert.equal(copyList(recipientRows(people,availableAddresses(all))), 'one@example.org, two@example.org, three@example.org')
+  assert.equal(priorityCount([p('one',['Top client']),p('two',['Top client'])], 'client'),2)
 })

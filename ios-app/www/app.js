@@ -30,7 +30,7 @@ import {
   loadPlaybookPages, cachedPlaybookPages,
 } from './supabase-data.js'
 // The Playbook's pages (2026-12-09): read, linked, and searched the same way as on the Mac.
-import { relationships as CONTACT_REL, relationshipHelp, outreachAddresses, availableAddresses, contactCsv, copyList, downloadContacts, recipientRows, matchesRoles, isTop, isTopTag, topPatch, monthlyGroups, matchesMonthly, exportHelp, outreachHelp, isVendor, isVendorTag, matchesRole, matchesRelationship, roleLabel, relationshipPatch, rolePatch, vendorHelp } from './contact-core.js'
+import { relationships as CONTACT_REL, relationshipHelp, outreachAddresses, availableAddresses, contactCsv, copyList, downloadContacts, recipientRows, matchesRoles, isTop, isTopTag, topPatch, monthlyGroups, priorityCount, matchesMonthly, exportHelp, outreachHelp, isVendor, isVendorTag, matchesRole, matchesRelationship, roleLabel, relationshipPatch, rolePatch, vendorHelp } from './contact-core.js'
 import * as PB from './playbook-core.js'
 // The Show Builder's rules, shared with the Mac's server (see showbuilder-core.js).
 import {
@@ -9186,7 +9186,7 @@ function renderContacts() {
   chips([['client','Client'],['vendor','Vendor']], function (key) { return CONTACT_ROLES[key] },
     function (key) { CONTACT_ROLES[key] = !CONTACT_ROLES[key] })
   chips(monthlyGroups.map(function (g) {
-    return [g.key, g.label + ' ' + all.filter(function (c) { return matchesMonthly(c, g.key) }).length]
+    return [g.key, g.label + ' ' + priorityCount(all, g.key)]
   }), function (key) { return CONTACT_GROUP === key }, function (key) { CONTACT_GROUP = CONTACT_GROUP === key ? '' : key })
   chips([['all','All'],['outreach','Outreach']].concat(CONTACT_REL.map(function (r) { return [r.v,r.label] })),
     function (key) { return CONTACT_FILTER === key }, function (key) { CONTACT_FILTER = CONTACT_FILTER === key ? 'all' : key })
@@ -9226,7 +9226,8 @@ function renderContacts() {
     rows = recipientRows(items, available)
     actions.children[0].disabled = actions.children[1].disabled = !rows.length
     list.innerHTML = ''
-    list.appendChild(sectionLabel(items.length + ' of ' + all.length + ' contacts · ' + rows.length + ' unique emails'))
+    var slots = CONTACT_GROUP === 'client' ? priorityCount(items, 'client') + ' client slots · ' : ''
+    list.appendChild(sectionLabel(slots + items.length + ' of ' + all.length + ' contacts · ' + rows.length + ' unique emails'))
     if (!items.length) { list.appendChild(el('<div class="empty">No matching contacts.</div>')); return }
     items.forEach(function (c) { list.appendChild(contactCard(c, CONTACT_FILTER === 'outreach' ? outreach.get(c.id) : null)) })
   }
