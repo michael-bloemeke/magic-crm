@@ -1,4 +1,4 @@
-import { VendorToggle } from './VendorToggle'
+import { RoleButtons } from './ContactChip'
 import { roleLabel } from '../../mobile/contact-core.js'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
@@ -140,7 +140,6 @@ export function ProjectContactPickerModal({ open, contacts, linkedIds, onPick, o
   )
 }
 
-const TYPES: ContactType[] = ['client', 'associate', 'other']
 
 function CreateForm({
   prefill,
@@ -197,18 +196,9 @@ function CreateForm({
             <span className={labelCls}>Phone</span>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(919) 555-1234" className={inputCls} />
           </label>
-          <label className="block w-36">
-            <span className={labelCls}>Type</span>
-            <select value={type} onChange={(e) => setType(e.target.value as ContactType)} className={inputCls}>
-              {TYPES.map((t) => (
-                <option key={t} value={t}>
-                  {t === 'other' && vendor ? 'Vendor only' : t[0].toUpperCase() + t.slice(1)}
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
-        <VendorToggle checked={vendor} onChange={setVendor} />
+        <span className={labelCls}>Type</span>
+        <RoleButtons client={type === 'client'} vendor={vendor} onClient={on => setType(on ? 'client' : 'other')} onVendor={setVendor} />
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-line p-3">

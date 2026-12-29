@@ -1,4 +1,4 @@
-import { isVendorTag } from '../../mobile/contact-core.js'
+import { isVendorTag, isTopTag } from '../../mobile/contact-core.js'
 import { useState } from 'react'
 
 // Tag chips + an add input with reuse suggestions. New tags are reported via
@@ -20,6 +20,7 @@ export function TagEditor({ tags, knownTags, onChange, onNewTag }: Props) {
   const add = (raw: string) => {
     const t = raw.trim()
     if (!t) return
+    if (isTopTag(t)) { setInput(''); return }
     if (isVendorTag(t)) {
       if (!has(t)) onChange([...tags, 'Vendor'])
     } else if (!has(t)) {
@@ -31,14 +32,14 @@ export function TagEditor({ tags, knownTags, onChange, onNewTag }: Props) {
 
   const q = input.trim().toLowerCase()
   const suggestions = knownTags
-    .filter((t) => !isVendorTag(t) && !has(t))
+    .filter((t) => !isVendorTag(t) && !isTopTag(t) && !has(t))
     .filter((t) => (q ? t.toLowerCase().includes(q) : true))
     .slice(0, 12)
 
   return (
     <div>
       <div className="flex flex-wrap items-center gap-1.5">
-        {tags.filter(t => !isVendorTag(t)).map((t) => (
+        {tags.filter(t => !isVendorTag(t) && !isTopTag(t)).map((t) => (
           <span
             key={t}
             className="inline-flex items-center gap-1 rounded-full border border-line bg-surface-2 px-2 py-0.5 text-[11.5px] text-parchment"

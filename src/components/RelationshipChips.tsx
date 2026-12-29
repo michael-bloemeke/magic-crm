@@ -1,3 +1,4 @@
+import { ContactChip } from './ContactChip'
 import type { Relationship } from '../api'
 import { RELATIONSHIP_OPTIONS } from '../contacts'
 
@@ -14,20 +15,8 @@ export function RelationshipChips({
       {RELATIONSHIP_OPTIONS.map((r) => {
         const active = value === r.v
         return (
-          <button
-            key={r.v}
-            type="button"
-            aria-pressed={active}
-            onClick={() => { if (!active) onChange(r.v) }}
-            className="rounded-full border px-3.5 py-1 text-[12px] font-semibold transition-colors"
-            style={
-              active
-                ? { borderColor: r.color, color: r.color, backgroundColor: `color-mix(in oklab, ${r.color} 16%, transparent)` }
-                : { borderColor: 'var(--color-line)', color: 'var(--color-muted)' }
-            }
-          >
-            {r.label}
-          </button>
+          <ContactChip key={r.v} label={r.label} active={active} color={r.color}
+            onClick={() => { if (!active) onChange(r.v) }} />
         )
       })}
     </div>

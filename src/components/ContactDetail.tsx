@@ -1,9 +1,9 @@
-import { baseType, isVendor, relationshipHelp, relationshipPatch, rolePatch } from '../../mobile/contact-core.js'
+import { isTop, topPatch, matchesRole, vendorHelp, isVendor, relationshipHelp, relationshipPatch, rolePatch } from '../../mobile/contact-core.js'
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'motion/react'
 import { EVENT_TYPE_ACCENT, formatEventDate, type Project } from '../pipeline'
 import type { Contact } from '../api'
-import { VendorToggle } from './VendorToggle'
+import { RoleButtons, ContactChip } from './ContactChip'
 import { EditableField } from './EditableField'
 import { RelationshipChips } from './RelationshipChips'
 import { TagEditor } from './TagEditor'
@@ -25,8 +25,6 @@ type Props = {
   onBack?: () => void
 }
 
-const TYPES = ['client', 'associate', 'other'] as const
-
 export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, onChange, onDelete, onClose, onOpenProject, onBack }: Props) {
   const [confirmingDelete, setConfirmingDelete] = useState(false)
 
@@ -44,8 +42,8 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
     setConfirmingDelete(false)
   }, [contact?.id])
 
-  const vendorOnly = contact?.type === 'vendor' && !contact.relationship
-  const showEngagement = contact && (isVendor(contact) || contact.type === 'associate')
+  const noStatus = contact?.type !== 'client' && !contact?.relationship
+  const showEngagement = contact && isVendor(contact)
 
   return (
     <AnimatePresence>
@@ -95,8 +93,8 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
             </div>
 
             <div className="space-y-7 px-7 py-6">
-              {vendorOnly ? (
-                <p className="text-[12px] text-muted">Vendor only. Choose Client to add a booking status.</p>
+              {noStatus ? (
+                <p className="text-[12px] text-muted">Choose Client to add a booking status.</p>
               ) : (
                 <section>
                   <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-brass-dim">Relationship</h3>
@@ -110,28 +108,23 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
               {/* Type + engagement */}
               <section>
                 <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.2em] text-brass-dim">Type</h3>
+                <RoleButtons client={contact.type === 'client'} vendor={isVendor(contact)}
+                  onClient={v => onChange(rolePatch(contact, isVendor(contact), v ? 'client' : 'other'))}
+                  onVendor={v => onChange(rolePatch(contact, v))} />
+                <p className="mt-2 text-xs text-muted">Select either role or both. {vendorHelp}</p>
+                <h3 className="mt-5 mb-2 text-xs font-semibold text-muted">Monthly greeting</h3>
                 <div className="flex flex-wrap gap-1.5">
-                  {TYPES.map((t) => {
-                    const active = baseType(contact) === t
-                    return (
-                      <button
-                        key={t}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => { if (!active) onChange(rolePatch(contact, isVendor(contact), t)) }}
-                        className={[
-                          'rounded-full border px-3 py-1 text-[12px] font-medium capitalize transition-colors',
-                          active ? 'border-brass-dim bg-surface-3 text-brass-bright' : 'border-line text-muted hover:text-parchment',
-                        ].join(' ')}
-                      >
-                        {t === 'other' && isVendor(contact) ? 'Vendor only' : t}
-                      </button>
-                    )
+                  {(['client', 'vendor'] as const).map(role => {
+                    const active = isTop(contact, role)
+                    return <ContactChip key={role} label={'Top ' + role} active={active}
+                      disabled={!active && (contact.relationship === 'blacklist' || !matchesRole(contact,role))}
+                      onClick={() => onChange(topPatch(contact,role))} />
                   })}
                 </div>
-                <div className="mt-3">
-                  <VendorToggle checked={isVendor(contact)} onChange={(v) => onChange(rolePatch(contact, v))} />
-                </div>
+                <p className="mt-2 text-xs text-muted">
+                  {contact.relationship === 'blacklist' ? 'Blacklisted contacts are excluded.' :
+                    'Choose a role above to enable its top group. Both tags count once. Update SendFox separately.'}
+                </p>
                 {showEngagement && (
                   <div className="mt-3">
                     <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-faint">Engagement</p>
@@ -145,13 +138,14 @@ export function ContactDetail({ contact, linkedProjects, knownTags, onNewTag, on
                           <button
                             key={e.v}
                             type="button"
+                            aria-pressed={active}
                             onClick={() => onChange({ engagement: active ? '' : e.v })}
                             className={[
                               'rounded-full border px-3 py-1 text-[11.5px] font-medium transition-colors',
-                              active ? 'border-brass-dim bg-surface-3 text-brass-bright' : 'border-line text-muted hover:text-parchment',
+                              active ? 'border-blue-700 bg-blue-700 text-white' : 'border-line text-muted hover:text-parchment',
                             ].join(' ')}
                           >
-                            {e.label}
+                            {active ? '✓ ' : ''}{e.label}
                           </button>
                         )
                       })}
