@@ -1315,6 +1315,9 @@ export async function createProject(input = {}) {
       why_archived: null,
       completed_date: null,
       links_seeded: false,
+      // New projects count in Stats right away and never land in the Audit list (Michael, 2027-01-02).
+      // The database default is true as well, which covers the website form and the gig-site importer.
+      stat_signed_off: true,
     }
     cacheUpsertProject(row)
     await sbInsertProject(row)

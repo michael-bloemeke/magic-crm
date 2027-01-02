@@ -984,6 +984,8 @@ export async function createProject(input = {}, structure = { umbrellas: [] }) {
     // The desktop seeds a contact + link the next time it loads (seedLinksIfNeeded keys off this flag),
     // so leaving it false means the phone-created project gets its contact reconciled on the Mac.
     links_seeded: false,
+    // New projects count in Stats right away and never land in the Audit list (Michael, 2027-01-02).
+    stat_signed_off: true,
   }
   const { error } = await sb.from('projects').insert(row)
   if (error) throw error
